@@ -125,18 +125,24 @@ from storeops.views import (
     WalletView,
 )
 
+
+def api_v1_root(_request):
+    return JsonResponse(
+        {
+            "service": "Sri Mahalakshmi Stores API",
+            "status": "ok",
+            "version": "v1",
+            "health": "/api/v1/health/",
+            "home": "/api/v1/home/",
+            "storefront": "/",
+        }
+    )
+
+
 urlpatterns = [
-    path(
-        "",
-        lambda _request: JsonResponse(
-            {
-                "service": "Sri Mahalakshmi Stores API",
-                "status": "ok",
-                "health": "/api/v1/health/",
-                "docs": "Use the frontend at http://localhost:8080/",
-            }
-        ),
-    ),
+    path("", api_v1_root),
+    path("api/v1", api_v1_root),
+    path("api/v1/", api_v1_root),
     path("api/v1/health/", health_view),
     path("api/v1/auth/otp/request/", OtpRequestView.as_view()),
     path("api/v1/auth/otp/verify/", OtpVerifyView.as_view()),
