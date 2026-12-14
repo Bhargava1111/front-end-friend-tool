@@ -48,6 +48,7 @@ function AdminSettingsPage() {
             { key: "maintenance_mode", value: !!form.maintenance_mode },
             { key: "support_phone", value: form.support_phone },
             { key: "support_email", value: form.support_email },
+            { key: "site_profile", value: { ...DEFAULT_SETTINGS.site_profile, ...form.site_profile } },
           ],
         },
       }),
@@ -127,6 +128,55 @@ function AdminSettingsPage() {
               type="email"
               value={form.support_email}
               onChange={(e) => setForm({ ...form, support_email: e.target.value })}
+            />
+          </div>
+        </section>
+
+        <section className="space-y-3 rounded-2xl border border-border bg-card p-4 card-elevated">
+          <h2 className="text-sm font-bold">Store profile (footer)</h2>
+          <p className="text-[11px] text-muted-foreground">
+            Shown in the footer on every storefront page.
+          </p>
+          <div className="space-y-1.5">
+            <Label htmlFor="sp-name">Store name</Label>
+            <Input
+              id="sp-name"
+              value={form.site_profile.store_name}
+              onChange={(e) =>
+                setForm({ ...form, site_profile: { ...form.site_profile, store_name: e.target.value } })
+              }
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sp-about">Description</Label>
+            <textarea
+              id="sp-about"
+              rows={4}
+              className="flex min-h-[80px] w-full rounded-xl border border-input bg-background px-3 py-2 text-sm shadow-xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+              value={form.site_profile.about_text}
+              onChange={(e) =>
+                setForm({ ...form, site_profile: { ...form.site_profile, about_text: e.target.value } })
+              }
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sp-address">Address</Label>
+            <Input
+              id="sp-address"
+              value={form.site_profile.address}
+              onChange={(e) =>
+                setForm({ ...form, site_profile: { ...form.site_profile, address: e.target.value } })
+              }
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="sp-phone">Phone</Label>
+            <Input
+              id="sp-phone"
+              value={form.site_profile.phone}
+              onChange={(e) =>
+                setForm({ ...form, site_profile: { ...form.site_profile, phone: e.target.value } })
+              }
             />
           </div>
         </section>

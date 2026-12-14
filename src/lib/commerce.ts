@@ -15,6 +15,13 @@ export type CouponRow = {
   banner_url?: string | null;
 };
 
+export type SiteProfile = {
+  store_name: string;
+  about_text: string;
+  address: string;
+  phone: string;
+};
+
 export type StoreSettings = {
   delivery_fee: number;
   free_delivery_above: number;
@@ -22,6 +29,7 @@ export type StoreSettings = {
   maintenance_mode: boolean;
   support_phone: string;
   support_email: string;
+  site_profile: SiteProfile;
 };
 
 export const DEFAULT_SETTINGS: StoreSettings = {
@@ -31,6 +39,13 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   maintenance_mode: false,
   support_phone: "+91 93908 72628",
   support_email: "care@srimahalakshmistores.in",
+  site_profile: {
+    store_name: "Sri Mahalakshmi Stores",
+    about_text:
+      "A family-run grocery and pooja essentials store serving Chennai homes since 1994 — now delivering staples, oils, dry fruits and ritual supplies to your door.",
+    address: "T. Nagar, Chennai 600017",
+    phone: "+91 90000 12345",
+  },
 };
 
 /** Effective unit price of a cart line — the chosen pack size wins over the base product. */

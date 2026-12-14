@@ -109,67 +109,96 @@ export function normalizeVariantRow(v: Partial<VariantRow> & Pick<VariantRow, "l
   };
 }
 
+/**
+ * True when the label looks auto-generated from (unitValue, unit) rather than
+ * hand-typed by the admin — those are safe to re-derive when qty/unit change.
+ */
+function isAutoLabel(label: string, unitValue: string, unit: string): boolean {
+  const trimmed = label.trim();
+  if (trimmed === "") return true;
+  const numeric = Number(unitValue.trim());
+  if (!Number.isFinite(numeric) || numeric <= 0) return false;
+  return (
+    trimmed === formatPackLabelCompact(numeric, unit) ||
+    trimmed === formatPackLabel(numeric, unit) ||
+    trimmed === String(numeric)
+  );
+}
+
+/**
+ * Per-keystroke patch for a variant row. The label is treated as free-form text
+ * while the admin is typing — it is never rewritten mid-keystroke. Only qty and
+ * unit changes re-derive the label, and only when the label was auto-generated
+ * (or empty) in the first place.
+ */
 export function syncVariantPatch(
   current: VariantRow,
   patch: Partial<VariantRow>,
 ): VariantRow {
   const next = { ...current, ...patch };
 
-  if (patch.label != null && patch.label !== current.label) {
-    const parsed = parsePackLabel(patch.label);
-    if (parsed) {
-      return {
-        ...next,
-        label: formatPackLabelCompact(parsed.value, parsed.unit),
-        unit: parsed.unit,
-        unit_value: String(parsed.value),
-      };
-    }
-    if (/^\d+(?:\.\d+)?$/.test(patch.label.trim())) {
-      const unit = normalizeUnit(patch.unit ?? next.unit);
-      return {
-        ...next,
-        label: formatPackLabelCompact(Number(patch.label.trim()), unit),
-        unit,
-        unit_value: patch.label.trim(),
-      };
-    }
-    return { ...next, label: patch.label };
+  // Typing in the label field: keep exactly what the admin typed.
+  if (patch.label != null) {
+    return next;
   }
 
+  const canRederiveLabel = isAutoLabel(current.label, current.unit_value, current.unit);
+
   if (patch.unit_value != null) {
-    const unit = normalizeUnit(patch.unit ?? next.unit);
+    const unit = patch.unit != null ? normalizeUnit(patch.unit) : next.unit;
     const raw = String(patch.unit_value);
-    const trimmed = raw.trim();
-    const numeric = Number(trimmed);
+    const numeric = Number(raw.trim());
     const label =
-      trimmed !== "" && Number.isFinite(numeric) && numeric > 0
+      canRederiveLabel && raw.trim() !== "" && Number.isFinite(numeric) && numeric > 0
         ? formatPackLabelCompact(numeric, unit) || next.label
         : next.label;
-    return {
-      ...next,
-      unit,
-      unit_value: raw,
-      label,
-    };
+    return { ...next, unit, unit_value: raw, label };
   }
 
   if (patch.unit != null) {
     const unit = normalizeUnit(patch.unit);
-    const trimmed = String(next.unit_value).trim();
-    const numeric = Number(trimmed);
+    const numeric = Number(String(next.unit_value).trim());
     const label =
-      trimmed !== "" && Number.isFinite(numeric) && numeric > 0
+      canRederiveLabel && Number.isFinite(numeric) && numeric > 0
         ? formatPackLabelCompact(numeric, unit) || next.label
         : next.label;
-    return {
-      ...next,
-      unit,
-      label,
-    };
+    return { ...next, unit, label };
   }
 
   return next;
+}
+
+/**
+ * Commit a hand-typed label on blur: if it parses as a pack size ("500 g",
+ * "1 kg", "2 pcs", or a bare "500"), sync qty/unit from it. Custom labels like
+ * "Family pack" are left untouched.
+ */
+export function commitVariantLabel(current: VariantRow): VariantRow {
+  const label = current.label.trim();
+  if (!label) return current;
+
+  const parsed = parsePackLabel(label);
+  if (parsed) {
+    return {
+      ...current,
+      label: formatPackLabelCompact(parsed.value, parsed.unit) || current.label,
+      unit: parsed.unit,
+      unit_value: String(parsed.value),
+    };
+  }
+
+  if (/^\d+(?:\.\d+)?$/.test(label)) {
+    const unit = normalizeUnit(current.unit);
+    const numeric = Number(label);
+    return {
+      ...current,
+      label: formatPackLabelCompact(numeric, unit) || current.label,
+      unit,
+      unit_value: label,
+    };
+  }
+
+  return current;
 }
 
 export const emptyPriceTier: PriceTierRow = {

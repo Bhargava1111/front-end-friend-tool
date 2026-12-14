@@ -286,6 +286,12 @@ class AppConfigView(APIView):
             "app_version": settings_map.get("app_version", {"version": "2.5.0", "force_update": False}),
             "gst": settings_map.get("gst", {"cgst": 2.5, "sgst": 2.5, "hsn": "2106"}),
             "payment_gateway": settings_map.get("payment_gateway", {"provider": "demo", "enabled_methods": ["cod", "upi", "card"]}),
+            "site_profile": settings_map.get("site_profile", {
+                "store_name": "Sri Mahalakshmi Stores",
+                "about_text": "",
+                "address": "",
+                "phone": "",
+            }),
             "vapid_public_key": settings.VAPID_PUBLIC_KEY or None,
         })
 

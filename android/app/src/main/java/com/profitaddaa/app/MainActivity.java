@@ -1,4 +1,4 @@
-package in.srimahalakshmistores.app;
+package com.profitaddaa.app;
 
 import android.os.Bundle;
 import android.webkit.WebView;

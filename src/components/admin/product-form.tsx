@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  commitVariantLabel,
   emptyPriceTier,
   emptyVariant,
   PACK_PRESETS,
@@ -427,6 +428,7 @@ export function AdminProductForm({
                       placeholder="500 g"
                       value={v.label}
                       onChange={(e) => update({ label: e.target.value })}
+                      onBlur={() => update(commitVariantLabel(v))}
                     />
                   </div>
                   <div>

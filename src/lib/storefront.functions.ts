@@ -28,13 +28,19 @@ export function findBrandBySlug(brands: BrandDirectoryItem[], slug: string) {
 }
 
 export async function getStorefrontMeta() {
-  const [brands, coupons] = await Promise.all([
+  const [brands, coupons, appConfig] = await Promise.all([
     apiFetch<{ brands?: unknown[] }>("/catalog/brands/directory/").then((d) => d.brands ?? []),
     apiFetch<unknown[]>("/coupons/"),
+    apiFetch<{ site_profile?: Partial<StoreSettings["site_profile"]> }>("/app/config/").catch(() => null),
   ]);
 
+  const settings = { ...DEFAULT_SETTINGS } as StoreSettings;
+  if (appConfig?.site_profile) {
+    settings.site_profile = { ...DEFAULT_SETTINGS.site_profile, ...appConfig.site_profile };
+  }
+
   return {
-    settings: { ...DEFAULT_SETTINGS } as StoreSettings,
+    settings,
     brands,
     coupons,
   };

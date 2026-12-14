@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Clock, Leaf, MapPin, Phone, ShieldCheck, Truck } from "lucide-react";
+import { useStorefront } from "@/hooks/use-storefront";
+import { DEFAULT_SETTINGS } from "@/lib/commerce";
 
 const PROMISES = [
   { icon: Truck, title: "Same-day delivery", copy: "Orders placed before 4 pm reach you today." },
@@ -34,6 +36,9 @@ const LINKS = [
 
 /** Landing-style closing block shown at the bottom of every storefront page. */
 export function SiteFooter() {
+  const { settings } = useStorefront();
+  const profile = settings?.site_profile ?? DEFAULT_SETTINGS.site_profile;
+
   return (
     <footer className="mt-8 border-t border-border bg-secondary/30 px-4 pb-10 pt-8 lg:rounded-t-3xl lg:px-8">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -48,17 +53,22 @@ export function SiteFooter() {
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.2fr_2fr]">
         <div>
-          <p className="text-base font-bold text-foreground">Sri Mahalakshmi Stores</p>
-          <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
-            A family-run grocery and pooja essentials store serving Chennai homes since 1994 — now
-            delivering staples, oils, dry fruits and ritual supplies to your door.
-          </p>
-          <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <MapPin className="h-3.5 w-3.5 text-primary" /> T. Nagar, Chennai 600017
-          </p>
-          <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Phone className="h-3.5 w-3.5 text-primary" /> +91 90000 12345
-          </p>
+          <p className="text-base font-bold text-foreground">{profile.store_name || "Sri Mahalakshmi Stores"}</p>
+          {profile.about_text ? (
+            <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
+              {profile.about_text}
+            </p>
+          ) : null}
+          {profile.address ? (
+            <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <MapPin className="h-3.5 w-3.5 text-primary" /> {profile.address}
+            </p>
+          ) : null}
+          {profile.phone ? (
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Phone className="h-3.5 w-3.5 text-primary" /> {profile.phone}
+            </p>
+          ) : null}
         </div>
 
         <nav className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">

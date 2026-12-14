@@ -125,6 +125,15 @@ APP_SETTINGS = {
     "maintenance_mode": False,
     "support_phone": "+91 98400 12345",
     "support_email": "care@srimahalakshmistores.in",
+    "site_profile": {
+        "store_name": "Sri Mahalakshmi Stores",
+        "about_text": (
+            "A family-run grocery and pooja essentials store serving Chennai homes since 1994 — now "
+            "delivering staples, oils, dry fruits and ritual supplies to your door."
+        ),
+        "address": "T. Nagar, Chennai 600017",
+        "phone": "+91 90000 12345",
+    },
 }
 
 STORE_LOCATIONS = [

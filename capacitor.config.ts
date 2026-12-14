@@ -48,7 +48,7 @@ const serverUrl =
 function buildConfig(): CapacitorConfig {
   if (!serverUrl) {
     return {
-      appId: "in.srimahalakshmistores.app",
+      appId: "com.profitaddaa.app",
       appName: "Sri Mahalakshmi Stores",
       webDir: "mobile/www",
       android: {
@@ -77,7 +77,7 @@ function buildConfig(): CapacitorConfig {
   const resolvedHttps = resolvedUrl.startsWith("https://");
 
   return {
-    appId: "in.srimahalakshmistores.app",
+    appId: "com.profitaddaa.app",
     appName: "Sri Mahalakshmi Stores",
     webDir: "mobile/www",
     server: {
