@@ -35,6 +35,7 @@ function hostServesLocalApi(host: string) {
   if (isPrivateLanHost(host)) return true;
   if (host === "200.234.39.88") return true;
   if (host.endsWith("srimahalakshmistores.in")) return true;
+  if (host.endsWith("sreemahalakshmiagencieszhb.tech")) return true;
   return false;
 }
 
