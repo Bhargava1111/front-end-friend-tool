@@ -10,6 +10,10 @@ TEMPLATE="${SCRIPT_DIR}/mnxstore.conf"
 TARGET="/etc/nginx/sites-available/mnxstore"
 VPS_IP="${VPS_IP:-200.234.39.88}"
 DOMAIN="${DOMAIN:-}"
+# Keep the domain across redeploys: fall back to DOMAIN= in the app .env.
+if [[ -z "${DOMAIN}" && -f /var/www/mnxstore/.env ]]; then
+  DOMAIN="$(sed -n 's/^DOMAIN=//p' /var/www/mnxstore/.env | tail -n 1 | tr -d '[:space:]')" || true
+fi
 DISABLE_IPV6="${DISABLE_IPV6:-}"
 
 if [[ "${EUID}" -ne 0 ]]; then
