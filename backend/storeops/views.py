@@ -282,16 +282,22 @@ class AppConfigView(APIView):
         from accounts.models import AppSetting
 
         settings_map = {r.key: r.value for r in AppSetting.objects.all()}
+        profile_defaults = {
+            "store_name": "Sri Mahalakshmi Stores",
+            "about_text": (
+                "A family-run grocery and pooja essentials store serving Chennai homes since 1994 — now "
+                "delivering staples, oils, dry fruits and ritual supplies to your door."
+            ),
+            "address": "T. Nagar, Chennai 600017",
+            "phone": "+91 90000 12345",
+        }
+        saved_profile = settings_map.get("site_profile") or {}
+        site_profile = {**profile_defaults, **{k: v for k, v in saved_profile.items() if v}}
         return Response({
             "app_version": settings_map.get("app_version", {"version": "2.5.0", "force_update": False}),
             "gst": settings_map.get("gst", {"cgst": 2.5, "sgst": 2.5, "hsn": "2106"}),
             "payment_gateway": settings_map.get("payment_gateway", {"provider": "demo", "enabled_methods": ["cod", "upi", "card"]}),
-            "site_profile": settings_map.get("site_profile", {
-                "store_name": "Sri Mahalakshmi Stores",
-                "about_text": "",
-                "address": "",
-                "phone": "",
-            }),
+            "site_profile": site_profile,
             "vapid_public_key": settings.VAPID_PUBLIC_KEY or None,
         })
 
