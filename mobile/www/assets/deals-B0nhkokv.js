@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-DiK4U9sA.js";import{t}from"./zap-Ovjlk0lN.js";import{N as n,P as r}from"./index-Cf5uKjfZ.js";var i=e(),a=()=>(0,i.jsx)(r,{children:(0,i.jsx)(n,{icon:(0,i.jsx)(t,{className:`h-6 w-6`}),title:`Not found`,description:`This page doesn't exist.`})});export{a as notFoundComponent};

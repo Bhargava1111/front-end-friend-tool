@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-DiK4U9sA.js";import{Tn as t}from"./index-Cf5uKjfZ.js";var n=e(),r=()=>(0,n.jsx)(t,{to:`/admin/orders`});export{r as component};

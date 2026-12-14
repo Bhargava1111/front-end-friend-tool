@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-DiK4U9sA.js";import{t}from"./newspaper-C5dIB7ZM.js";import{F as n,N as r,P as i}from"./index-Cf5uKjfZ.js";var a=e(),o=({error:e})=>(0,a.jsxs)(i,{children:[(0,a.jsx)(n,{title:`Journal`,backTo:`/blogs`}),(0,a.jsx)(r,{icon:(0,a.jsx)(t,{className:`h-8 w-8`}),title:`Couldn't load this article`,description:e.message})]});export{o as errorComponent};

@@ -52,3 +52,6 @@ android/local.properties
 ios/App/Pods/
 ios/DerivedData/
 .gradle-cache/
+
+mobile/releases/
+mobile/play-store/
