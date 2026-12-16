@@ -168,25 +168,52 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
     }
     // Refresh from the geocoder so landmark/city improvements apply to
     // locations saved before they existed (backend grid cache keeps this fast).
-    resolveDraft({ lat: locLat, lng: locLng });
+    const coords = { lat: locLat, lng: locLng };
+    void resolveDraft(coords).then((next) => {
+      if (!next) return;
+      const saved = useDeliveryLocation.getState().location;
+      if (!saved || saved.lat !== coords.lat || saved.lng !== coords.lng) return;
+      const pincodeChanged = Boolean(saved.pincode && next.pincode && saved.pincode !== next.pincode);
+      const staleStoreNote = /\d[\d.,]*\s*(km|m) from /.test(saved.detail);
+      if (pincodeChanged || staleStoreNote) {
+        // Repair derived metadata only - coordinates stay exactly as saved.
+        setLocation({
+          ...saved,
+          label: next.label,
+          detail: next.detail,
+          street: next.street ?? saved.street,
+          landmark: next.landmark ?? saved.landmark,
+          pincode: next.pincode ?? saved.pincode,
+        });
+      }
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locLat, locLng]);
 
-  function resolveDraft(coords: LatLng) {
+  function resolveDraft(
+    coords: LatLng,
+  ): Promise<Awaited<ReturnType<typeof locationFromCoords>> | null> {
     if (resolveTimer.current) clearTimeout(resolveTimer.current);
     const seq = ++resolveSeq.current;
     setResolving(true);
-    resolveTimer.current = setTimeout(async () => {
-      try {
-        const next = await locationFromCoords(coords, stores);
-        if (seq !== resolveSeq.current) return;
-        setResolved(next);
-      } catch {
-        if (seq === resolveSeq.current) setResolved(null);
-      } finally {
-        if (seq === resolveSeq.current) setResolving(false);
-      }
-    }, 400);
+    return new Promise((resolve) => {
+      resolveTimer.current = setTimeout(async () => {
+        try {
+          const next = await locationFromCoords(coords, stores);
+          if (seq !== resolveSeq.current) {
+            resolve(null);
+            return;
+          }
+          setResolved(next);
+          resolve(next);
+        } catch {
+          if (seq === resolveSeq.current) setResolved(null);
+          resolve(null);
+        } finally {
+          if (seq === resolveSeq.current) setResolving(false);
+        }
+      }, 400);
+    });
   }
 
   function handlePinChange(coords: LatLng) {
