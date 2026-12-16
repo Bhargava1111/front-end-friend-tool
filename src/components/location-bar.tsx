@@ -163,6 +163,8 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
         lat: locLat,
         lng: locLng,
         pincode: location.pincode,
+        city: location.city,
+        state: location.state,
         source: "gps",
       });
     }
@@ -184,6 +186,8 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
           street: next.street ?? saved.street,
           landmark: next.landmark ?? saved.landmark,
           pincode: next.pincode ?? saved.pincode,
+          city: next.city ?? saved.city,
+          state: next.state ?? saved.state,
         });
       }
     });
@@ -221,6 +225,15 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
     resolveDraft(coords);
   }
 
+  function selectSuggestion(suggestion: PlaceSuggestion) {
+    const coords = { lat: suggestion.lat, lng: suggestion.lng };
+    setDraft(coords);
+    resolveDraft(coords);
+    skipNextSearch.current = true;
+    setQuery(suggestion.label);
+    setSuggestions([]);
+  }
+
   function confirmDraft() {
     if (!draft || !resolved) return;
     setLocation({
@@ -231,6 +244,8 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
       lat: draft.lat,
       lng: draft.lng,
       pincode: resolved.pincode,
+      city: resolved.city ?? undefined,
+      state: resolved.state ?? undefined,
       source: "gps",
     });
     toast.success("Delivery location saved");
@@ -307,6 +322,12 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && suggestions[0]) {
+                e.preventDefault();
+                selectSuggestion(suggestions[0]);
+              }
+            }}
             placeholder="Search street, area or landmark"
             className="pl-9"
             aria-label="Search for a place"
@@ -319,14 +340,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
                 key={`${s.lat}-${s.lng}-${i}`}
                 type="button"
                 className="flex w-full items-start gap-2 px-3 py-2.5 text-left hover:bg-secondary/60"
-                onClick={() => {
-                  const coords = { lat: s.lat, lng: s.lng };
-                  setDraft(coords);
-                  resolveDraft(coords);
-                  skipNextSearch.current = true;
-                  setQuery(s.label);
-                  setSuggestions([]);
-                }}
+                onClick={() => selectSuggestion(s)}
               >
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                 <span className="min-w-0">

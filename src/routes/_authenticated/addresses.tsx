@@ -2,14 +2,17 @@ import { useSession } from "@/hooks/use-shop";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { LocateFixed, MapPin, Pencil, Plus, Trash2, Home, Briefcase, MapPinned } from "lucide-react";
+import { LocateFixed, MapPin, MapPinnedIcon, Pencil, Plus, Trash2, Home, Briefcase, MapPinned } from "lucide-react";
 import { toast } from "sonner";
 import { getAddresses, saveAddress, deleteAddress } from "@/lib/shop.functions";
 import { detectCurrentAddress } from "@/lib/geo";
 import { PageShell, TopBar, EmptyState } from "@/components/page-shell";
+import { LocationPicker } from "@/components/location-bar";
+import { useDeliveryLocation } from "@/lib/client-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import type { Address } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -220,6 +223,24 @@ function AddressForm({
   saving: boolean;
 }) {
   const [locating, setLocating] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+
+  function fillFromMap() {
+    const picked = useDeliveryLocation.getState().location;
+    setMapOpen(false);
+    if (!picked) return;
+    setForm((current) => ({
+      ...current,
+      line1: picked.street || picked.label.split(",")[0]?.trim() || current.line1,
+      landmark: picked.landmark || current.landmark,
+      city: picked.city || current.city,
+      state: picked.state || current.state,
+      pincode: picked.pincode || current.pincode,
+      latitude: picked.lat,
+      longitude: picked.lng,
+    }));
+    toast.success("Address filled from the map");
+  }
 
   async function fillFromGps() {
     setLocating(true);
@@ -260,17 +281,38 @@ function AddressForm({
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">{form.id ? "Edit address" : "New address"}</h2>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          className="h-8 gap-1.5 text-xs"
-          disabled={locating}
-          onClick={() => void fillFromGps()}
-        >
-          <LocateFixed className="h-3.5 w-3.5" />
-          {locating ? "Detecting…" : "Use my location"}
-        </Button>
+        <div className="flex gap-2">
+          <Sheet open={mapOpen} onOpenChange={setMapOpen}>
+            <SheetTrigger asChild>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="h-8 gap-1.5 text-xs"
+              >
+                <MapPinnedIcon className="h-3.5 w-3.5" />
+                Pick on map
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="bottom" className="max-h-[92vh] overflow-y-auto rounded-t-3xl">
+              <SheetHeader className="text-left">
+                <SheetTitle>Find your address</SheetTitle>
+              </SheetHeader>
+              <LocationPicker onDone={fillFromMap} />
+            </SheetContent>
+          </Sheet>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="h-8 gap-1.5 text-xs"
+            disabled={locating}
+            onClick={() => void fillFromGps()}
+          >
+            <LocateFixed className="h-3.5 w-3.5" />
+            {locating ? "Detecting…" : "Use my location"}
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">

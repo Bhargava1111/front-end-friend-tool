@@ -350,6 +350,8 @@ export async function locationFromCoords(
     lat: coords.lat,
     lng: coords.lng,
     pincode: place.pincode ?? undefined,
+    city: place.city ?? undefined,
+    state: place.state ?? undefined,
     source: "gps" as const,
   };
 }

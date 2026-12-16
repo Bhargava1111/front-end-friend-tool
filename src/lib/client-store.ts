@@ -63,6 +63,8 @@ export type DeliveryLocation = {
   lat: number | null;
   lng: number | null;
   pincode?: string;
+  city?: string;
+  state?: string;
   source: "gps" | "address" | "manual" | "store";
 };
 
