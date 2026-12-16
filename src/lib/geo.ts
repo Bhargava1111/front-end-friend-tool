@@ -274,9 +274,10 @@ export async function locationFromCoords(
   const place = await reverseGeocodeLabel(coords.lat, coords.lng);
   const closest = nearestStore(coords, stores);
   const accuracy = accuracyM ? ` · ±${Math.round(accuracyM)} m` : "";
-  const storeNote = closest
-    ? `${formatKm(closest.km)} from ${closest.store.name.split("—").pop()?.trim() ?? closest.store.name}`
-    : null;
+  const storeNote =
+    closest && closest.km <= 50
+      ? `${formatKm(closest.km)} from ${closest.store.name.split("—").pop()?.trim() ?? closest.store.name}`
+      : null;
   return {
     label: place.label,
     detail: storeNote ? `${place.detail}${accuracy} · ${storeNote}` : `${place.detail}${accuracy}`,

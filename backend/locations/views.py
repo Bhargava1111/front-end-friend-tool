@@ -203,6 +203,12 @@ def _resolve_location(lat: float, lng: float) -> dict:
         state = _pick_address_field(address, "state")
     if not postcode:
         postcode = _pick_address_field(address, "postcode")
+    # Nominatim postcodes are more reliable than Photon's (Photon sometimes
+    # returns the pincode of a same-named place elsewhere, e.g. 573201 for
+    # a KR Puram in another district instead of Bengaluru's 560036).
+    nominatim_postcode = _pick_address_field(address, "postcode")
+    if nominatim_postcode:
+        postcode = nominatim_postcode
 
   # When reverse geocode only finds an area name, try the nearest cross street.
     if not street or street.casefold() in {district.casefold(), locality.casefold(), suburb.casefold()}:
@@ -217,7 +223,7 @@ def _resolve_location(lat: float, lng: float) -> dict:
     display_name = str((nominatim or {}).get("display_name") or "").strip()
 
     if street:
-        label_parts = _unique_parts(street, district, suburb, locality, city)
+        label_parts = _unique_parts(street, district, city, suburb, locality)
         label = ", ".join(label_parts[:3]) if len(label_parts) >= 2 else street
     elif area and city and area != city:
         label = f"{area}, {city}"
@@ -283,7 +289,7 @@ def _photon_forward_pincode(pincode: str) -> tuple[float, float] | None:
 
 
 def _photon_search_places(query: str, lat: float | None = None, lng: float | None = None, limit: int = 8) -> list[dict]:
-    params = {"q": query, "limit": limit, "countrycodes": "in"}
+    params = {"q": query, "limit": limit, "countrycode": "in"}
     if lat is not None and lng is not None:
         params["lat"] = lat
         params["lon"] = lng
@@ -291,8 +297,18 @@ def _photon_search_places(query: str, lat: float | None = None, lng: float | Non
     if not isinstance(data, dict):
         return []
 
+    features = data.get("features") or []
+    if lat is not None and lng is not None:
+        def _bias_distance(feature):
+            coords = (feature.get("geometry") or {}).get("coordinates") or []
+            if len(coords) < 2:
+                return 999999.0
+            return _haversine_km(lat, lng, float(coords[1]), float(coords[0]))
+
+        features = sorted(features, key=_bias_distance)
+
     results = []
-    for feature in data.get("features") or []:
+    for feature in features:
         props = feature.get("properties") or {}
         coords = (feature.get("geometry") or {}).get("coordinates") or []
         if len(coords) < 2:
