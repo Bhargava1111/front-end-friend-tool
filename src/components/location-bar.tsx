@@ -37,6 +37,21 @@ function storeLabel(name: string) {
   return name.split("—").pop()?.trim() ?? name;
 }
 
+/** Loose name match so "Sri Vengamambha PG for Gents" still matches Google's spelling. */
+function nameMatches(query: string, label: string) {
+  const norm = (s: string) =>
+    s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  const q = norm(query);
+  const l = norm(label);
+  if (!q || !l) return false;
+  if (l.includes(q) || q.includes(l)) return true;
+  const qTokens = new Set(q.split(" ").filter((t) => t.length > 2));
+  const lTokens = new Set(l.split(" ").filter((t) => t.length > 2));
+  let shared = 0;
+  for (const t of qTokens) if (lTokens.has(t)) shared++;
+  return shared >= Math.min(2, qTokens.size);
+}
+
 /**
  * Detects the customer's real GPS location on first visit.
  * Does not fall back to a hard-coded store — the user picks a store if GPS is unavailable.
@@ -154,8 +169,13 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
   // reverse geocoding the pin would replace "Sri Vengamamba PG for gents"
   // with the surrounding street.
   const pinnedPlace = useRef<PlaceSuggestion | null>(null);
+  const queryRef = useRef("");
   const locLat = location?.lat ?? null;
   const locLng = location?.lng ?? null;
+
+  useEffect(() => {
+    queryRef.current = query;
+  }, [query]);
 
   useEffect(() => {
     if (locLat == null || locLng == null) return;
@@ -220,23 +240,58 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
             return;
           }
           const pinned = pinnedPlace.current;
-          const next =
+          let next: typeof geo;
+          if (
             pinned != null &&
             Math.abs(pinned.lat - coords.lat) < 1e-6 &&
             Math.abs(pinned.lng - coords.lng) < 1e-6
-              ? {
-                ...geo,
-                label: pinned.label,
-                detail:
-                  geo.landmark && !pinned.detail.includes(geo.landmark)
-                    ? `${pinned.detail} · Near ${geo.landmark}`
-                    : pinned.detail,
-                street: pinned.detail.split("·")[0]?.trim() || geo.street,
-                pincode: pinned.pincode ?? geo.pincode,
-                city: pinned.city ?? geo.city,
-                state: pinned.state ?? geo.state,
+          ) {
+            next = {
+              ...geo,
+              label: pinned.label,
+              detail:
+                geo.landmark && !pinned.detail.includes(geo.landmark)
+                  ? `${pinned.detail} · Near ${geo.landmark}`
+                  : pinned.detail,
+              street: pinned.detail.split("·")[0]?.trim() || geo.street,
+              pincode: pinned.pincode ?? geo.pincode,
+              city: pinned.city ?? geo.city,
+              state: pinned.state ?? geo.state,
+            };
+          } else {
+            next = geo;
+            // The pin alone can't tell a PG from the street around it, but the
+            // text the user typed can: if a matching place is within 150 m,
+            // that is the building they mean.
+            const q = queryRef.current.trim();
+            if (q.length >= 3) {
+              const results = await searchPlaces(q, coords);
+              if (seq !== resolveSeq.current) {
+                resolve(null);
+                return;
               }
-            : geo;
+              const match = results
+                .map((r) => ({ ...r, km: distanceKm(coords, { lat: r.lat, lng: r.lng }) }))
+                .filter((r) => r.km <= 0.15 && nameMatches(q, r.label))
+                .sort((a, b) => a.km - b.km)[0];
+              if (match) {
+                const landmarkNote =
+                  geo.landmark &&
+                  geo.landmark !== match.label &&
+                  !(match.detail || "").includes(geo.landmark)
+                    ? ` · Near ${geo.landmark}`
+                    : "";
+                next = {
+                  ...geo,
+                  label: match.label,
+                  detail: `${match.detail || geo.detail}${landmarkNote}`,
+                  pincode: match.pincode ?? geo.pincode,
+                  city: match.city ?? geo.city,
+                  state: match.state ?? geo.state,
+                };
+              }
+            }
+          }
           setResolved(next);
           resolve(next);
         } catch {

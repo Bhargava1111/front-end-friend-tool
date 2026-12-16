@@ -391,13 +391,10 @@ export async function locationFromCoords(
     reverseGeocodeLabel(coords.lat, coords.lng),
     nearbyGooglePlaces(coords, 300),
   ]);
-  // If the pin sits on a building, the place in it IS the address: reverse
-  // geocoding alone can only see the street ("Devasandra Main Road") and
-  // would lose "Sri Vengamamba PG for gents".
-  const onSite = nearby.find((p) => p.km <= 0.05) ?? null;
-  const landmarkPlace = nearby.find((p) => p.label !== onSite?.label) ?? null;
-  const landmark = landmarkPlace?.label || place.landmark || undefined;
-  const baseDetail = onSite?.detail || place.detail;
+  // Nearest named place is a landmark, not the address: a pin 25 m off can be
+  // closer to a neighbour business than to the building the user is in.
+  const landmark = nearby[0]?.label || place.landmark || undefined;
+  const baseDetail = place.detail;
   const detailWithLandmark =
     landmark && !baseDetail.includes(landmark)
       ? `${baseDetail} · Near ${landmark}`
@@ -409,7 +406,7 @@ export async function locationFromCoords(
       ? `${formatKm(closest.km)} from ${closest.store.name.split("—").pop()?.trim() ?? closest.store.name}`
       : null;
   return {
-    label: onSite?.label || place.label,
+    label: place.label,
     detail: storeNote
       ? `${detailWithLandmark}${accuracy} · ${storeNote}`
       : `${detailWithLandmark}${accuracy}`,
@@ -417,9 +414,9 @@ export async function locationFromCoords(
     landmark,
     lat: coords.lat,
     lng: coords.lng,
-    pincode: onSite?.pincode || place.pincode || undefined,
-    city: onSite?.city || place.city || undefined,
-    state: onSite?.state || place.state || undefined,
+    pincode: place.pincode || undefined,
+    city: place.city || undefined,
+    state: place.state || undefined,
     source: "gps" as const,
   };
 }
