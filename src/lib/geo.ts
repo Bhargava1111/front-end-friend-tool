@@ -400,79 +400,73 @@ async function waitForPlacesLib(timeoutMs = 3000): Promise<boolean> {
 }
 
 /**
- * Google Places Autocomplete (client-side, same browser key as the map).
- * Best for exact POI names (PGs, shops, temples). Returns null when the
- * Places library/API is unavailable so callers can fall back to the backend.
+ * Google Places API (New) Text Search over REST, using the same browser key as
+ * the map. Best for exact POI names (PGs, shops, temples). Returns null when
+ * the key/API is unavailable so callers can fall back to the backend.
  */
 async function googlePlacePredictions(q: string, bias?: LatLng | null): Promise<PlaceSuggestion[] | null> {
-  await waitForPlacesLib();
-  return new Promise((resolve) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const g = (typeof window !== "undefined" ? (window as any).google : undefined) as any;
-    const AutocompleteService = g?.maps?.places?.AutocompleteService;
-    if (!AutocompleteService) {
-      resolve(null);
-      return;
-    }
-    try {
-      const sessionToken = new g.maps.places.AutocompleteSessionToken();
-      const request: Record<string, unknown> = {
-        input: q,
-        componentRestrictions: { country: "in" },
-        sessionToken,
+  if (typeof window === "undefined") return null;
+  const key = env.googleMapsApiKey;
+  if (!key) return null;
+
+  const body: Record<string, unknown> = {
+    textQuery: q,
+    languageCode: "en",
+    regionCode: "IN",
+    maxResultCount: 8,
+  };
+  if (bias) {
+    body.locationBias = {
+      circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 8000 },
+    };
+  }
+
+  try {
+    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask":
+          "places.displayName,places.formattedAddress,places.location,places.addressComponents",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      places?: Array<{
+        displayName?: { text?: string };
+        formattedAddress?: string;
+        location?: { latitude: number; longitude: number };
+        addressComponents?: Array<{ longText?: string; types?: string[] }>;
+      }>;
+    };
+    const places = data.places ?? [];
+    if (!places.length) return null;
+
+    const suggestions = places.map((p) => {
+      const comps = p.addressComponents ?? [];
+      const comp = (t: string) => comps.find((c) => c.types?.includes(t))?.longText ?? "";
+      return {
+        label: p.displayName?.text || q,
+        detail: p.formattedAddress || "",
+        lat: p.location?.latitude ?? 0,
+        lng: p.location?.longitude ?? 0,
+        pincode: comp("postal_code") || null,
+        city: comp("locality") || comp("administrative_area_level_2") || null,
+        state: comp("administrative_area_level_1") || null,
       };
-      if (bias) {
-        request.location = new g.maps.LatLng(bias.lat, bias.lng);
-        request.radius = 8000;
-      }
-      const service = new AutocompleteService();
-      service.getPlacePredictions(request, (preds: Array<{ place_id: string; description?: string; structured_formatting?: { main_text?: string; secondary_text?: string } }>, status: string) => {
-        if (status !== "OK" || !preds?.length) {
-          resolve(null);
-          return;
-        }
-        const placesService = new g.maps.places.PlacesService(document.createElement("div"));
-        const top = preds.slice(0, 6);
-        const out: Array<PlaceSuggestion | null> = top.map(() => null);
-        let done = 0;
-        top.forEach((pred, i) => {
-          placesService.getDetails(
-            {
-              placeId: pred.place_id,
-              fields: ["name", "formatted_address", "geometry", "address_components"],
-              sessionToken,
-            },
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            (place: any, detStatus: string) => {
-              done += 1;
-              const loc = place?.geometry?.location;
-              if (detStatus === "OK" && place && loc) {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const comps: any[] = place.address_components ?? [];
-                const comp = (t: string) =>
-                  comps.find((c) => c.types?.includes(t))?.longText ?? "";
-                out[i] = {
-                  label: place.name || pred.structured_formatting?.main_text || q,
-                  detail: place.formatted_address || pred.description || "",
-                  lat: loc.lat(),
-                  lng: loc.lng(),
-                  pincode: comp("postal_code") || null,
-                  city: comp("locality") || comp("administrative_area_level_2") || null,
-                  state: comp("administrative_area_level_1") || null,
-                };
-              }
-              if (done >= top.length) {
-                const filled = out.filter((x): x is PlaceSuggestion => x !== null);
-                resolve(filled.length ? filled : null);
-              }
-            },
-          );
-        });
-      });
-    } catch {
-      resolve(null);
+    });
+
+    if (bias) {
+      suggestions.sort(
+        (a, b) => distanceKm(bias, { lat: a.lat, lng: a.lng }) - distanceKm(bias, { lat: b.lat, lng: b.lng }),
+      );
     }
-  });
+    return suggestions;
+  } catch {
+    return null;
+  }
 }
 
 /** Place search for the location picker (Google Places first, backend fallback). */
