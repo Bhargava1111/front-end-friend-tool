@@ -359,18 +359,23 @@ def _photon_search_places(query: str, lat: float | None = None, lng: float | Non
     return results
 
 
-def _nominatim_search_places(query: str, limit: int = 8) -> list[dict]:
+def _nominatim_search_places(
+    query: str, lat: float | None = None, lng: float | None = None, limit: int = 8
+) -> list[dict]:
     """Fallback place search via Nominatim (better for POI/PG/shop names)."""
-    params = urlencode(
-        {
-            "q": query,
-            "format": "jsonv2",
-            "addressdetails": 1,
-            "limit": limit,
-            "countrycodes": "in",
-            "accept-language": "en",
-        }
-    )
+    params_dict = {
+        "q": query,
+        "format": "jsonv2",
+        "addressdetails": 1,
+        "limit": limit,
+        "countrycodes": "in",
+        "accept-language": "en",
+    }
+    if lat is not None and lng is not None:
+        # Bias (don't bound) results toward the user's current area.
+        params_dict["viewbox"] = f"{lng - 0.1},{lat + 0.07},{lng + 0.1},{lat - 0.07}"
+        params_dict["bounded"] = 0
+    params = urlencode(params_dict)
     data = _fetch_json(f"https://nominatim.openstreetmap.org/search?{params}")
     if not isinstance(data, list):
         return []
@@ -428,7 +433,7 @@ class GeocodeSearchView(APIView):
         except (TypeError, ValueError):
             lat = lng = None
 
-        cache_key = f"geocode:search:v3:{query.lower()}:{round(lat, 2) if lat is not None else ''}:{round(lng, 2) if lng is not None else ''}"
+        cache_key = f"geocode:search:v4:{query.lower()}:{round(lat, 2) if lat is not None else ''}:{round(lng, 2) if lng is not None else ''}"
         try:
             cached = cache.get(cache_key)
         except Exception:
@@ -437,8 +442,20 @@ class GeocodeSearchView(APIView):
             return Response(cached)
 
         results = _photon_search_places(query, lat, lng)
-        if not results:
-            results = _nominatim_search_places(query)
+
+        def _nearest_km(items):
+            if lat is None or lng is None or not items:
+                return None
+            return min(_haversine_km(lat, lng, r["lat"], r["lng"]) for r in items)
+
+        nearest = _nearest_km(results)
+        if not results or (nearest is not None and nearest > 25):
+            # Photon found nothing nearby (common for exact POI names) — merge Nominatim.
+            extra = _nominatim_search_places(query, lat, lng)
+            seen = {r["label"].casefold() for r in results}
+            results = results + [r for r in extra if r["label"].casefold() not in seen]
+            if lat is not None and lng is not None:
+                results.sort(key=lambda r: _haversine_km(lat, lng, r["lat"], r["lng"]))
         try:
             cache.set(cache_key, results, 3600)
         except Exception:
@@ -489,7 +506,7 @@ class ReverseGeocodeView(APIView):
         except (TypeError, ValueError):
             return Response({"detail": "lat and lng must be numbers."}, status=400)
 
-        cache_key = f"geocode:reverse:v3:{round(lat_f, 3)}:{round(lng_f, 3)}"
+        cache_key = f"geocode:reverse:v4:{round(lat_f, 3)}:{round(lng_f, 3)}"
         try:
             cached = cache.get(cache_key)
         except Exception:

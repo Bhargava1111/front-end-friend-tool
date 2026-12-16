@@ -273,6 +273,7 @@ export async function reverseGeocodeLabel(
  * Returns null when the Places library is unavailable or nothing is that close.
  */
 export async function nearestGoogleLandmark(coords: LatLng): Promise<string | null> {
+  await waitForPlacesLib();
   return new Promise((resolve) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const g = (typeof window !== "undefined" ? (window as any).google : undefined) as any;
@@ -384,11 +385,27 @@ export type PlaceSuggestion = {
 };
 
 /**
+ * The Maps JS loads async (libraries=places), so early searches can race it.
+ * Poll briefly for google.maps.places to become available.
+ */
+async function waitForPlacesLib(timeoutMs = 3000): Promise<boolean> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const g = (typeof window !== "undefined" ? (window as any).google : undefined) as any;
+    if (g?.maps?.places) return true;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return false;
+}
+
+/**
  * Google Places Autocomplete (client-side, same browser key as the map).
  * Best for exact POI names (PGs, shops, temples). Returns null when the
  * Places library/API is unavailable so callers can fall back to the backend.
  */
-function googlePlacePredictions(q: string, bias?: LatLng | null): Promise<PlaceSuggestion[] | null> {
+async function googlePlacePredictions(q: string, bias?: LatLng | null): Promise<PlaceSuggestion[] | null> {
+  await waitForPlacesLib();
   return new Promise((resolve) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const g = (typeof window !== "undefined" ? (window as any).google : undefined) as any;
