@@ -28,9 +28,9 @@ export async function markNotificationsReadClient(data: { id?: string }) {
 export async function clearNotificationsClient() {
   const token = await requireAccessToken();
   const items = await apiFetch<AppNotification[]>("/notifications/", { token });
-  for (const n of items) {
-    await apiFetch(`/notifications/${n.id}/`, { method: "DELETE", token });
-  }
+  await Promise.allSettled(
+    items.map((n) => apiFetch(`/notifications/${n.id}/`, { method: "DELETE", token })),
+  );
   return { ok: true };
 }
 
@@ -74,11 +74,13 @@ export const clearNotifications = createServerFn({ method: "POST" })
   .middleware([requireAuth])
   .handler(async ({ context }) => {
     const items = await apiFetch<AppNotification[]>("/notifications/", { token: context.accessToken });
-    for (const n of items) {
-      await apiFetch(`/notifications/${n.id}/`, {
-        method: "DELETE",
-        token: context.accessToken,
-      });
-    }
+    await Promise.allSettled(
+      items.map((n) =>
+        apiFetch(`/notifications/${n.id}/`, {
+          method: "DELETE",
+          token: context.accessToken,
+        }),
+      ),
+    );
     return { ok: true };
   });

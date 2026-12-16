@@ -1,6 +1,8 @@
 from collections import defaultdict
 from decimal import Decimal
 
+from django.db.models import Count
+
 from catalog.models import HomeOfferSection, Product, ProductOfferPlacement
 from catalog.serializers import ProductSerializer
 
@@ -176,10 +178,14 @@ def resolve_section_product_ids(section_def: HomeOfferSection, sections_map: dic
 def section_meta_list(sections_map: dict[str, list] | None = None, all_serialized: list | None = None):
     if sections_map is None:
         sections_map = all_section_products(limit=40)
+    placed_counts = {
+        row["section"]: row["n"]
+        for row in ProductOfferPlacement.objects.values("section").annotate(n=Count("id"))
+    }
     meta = []
     for s in all_active_section_defs():
         resolved_ids = resolve_section_product_ids(s, sections_map, all_serialized or [])
-        placed_count = ProductOfferPlacement.objects.filter(section=s.key).count()
+        placed_count = placed_counts.get(s.key, 0)
         meta.append({
             "id": str(s.id),
             "key": s.key,

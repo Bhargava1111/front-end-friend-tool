@@ -35,9 +35,7 @@ import { LiveActivityTicker } from "@/components/live-activity-ticker";
 const homeQuery = queryOptions({
   queryKey: ["home"],
   queryFn: () => getHomeData(),
-  staleTime: 0,
-  refetchOnMount: "always",
-  refetchOnWindowFocus: true,
+  staleTime: 5 * 60 * 1000,
 });
 
 export const Route = createFileRoute("/")({

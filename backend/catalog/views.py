@@ -1,11 +1,11 @@
 from django.core.cache import cache
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from catalog.cache_utils import DEALS_CACHE_PREFIX, DEALS_CACHE_TTL, HOME_CACHE_KEY, HOME_CACHE_TTL
-from catalog.models import Banner, Brand, Category, HomeOfferSection, Product, Review
+from catalog.models import Banner, Brand, Category, HomeOfferSection, Product, ProductOfferPlacement, Review
 from catalog.placements import (
     active_section_keys,
     all_section_products,
@@ -67,11 +67,15 @@ class HomeSectionListView(APIView):
     def get(self, request):
         sections_map = all_section_products(limit=40)
         qs = HomeOfferSection.objects.filter(is_active=True).order_by("sort_order")
+        placed_counts = {
+            row["section"]: row["n"]
+            for row in ProductOfferPlacement.objects.values("section").annotate(n=Count("id"))
+        }
         return Response(
             HomeOfferSectionSerializer(
                 qs,
                 many=True,
-                context={"sections_map": sections_map},
+                context={"sections_map": sections_map, "placed_counts": placed_counts},
             ).data
         )
 

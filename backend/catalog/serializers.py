@@ -112,6 +112,9 @@ class HomeOfferSectionSerializer(serializers.ModelSerializer):
         )
 
     def get_placed_count(self, obj):
+        counts = (self.context or {}).get("placed_counts") or {}
+        if obj.key in counts:
+            return counts[obj.key]
         from catalog.models import ProductOfferPlacement
         return ProductOfferPlacement.objects.filter(section=obj.key).count()
 
@@ -119,10 +122,15 @@ class HomeOfferSectionSerializer(serializers.ModelSerializer):
         return len(self.get_resolved_product_ids(obj))
 
     def get_resolved_product_ids(self, obj):
-        from catalog.placements import resolve_section_product_ids
-        ctx = self.context.get("sections_map")
-        all_serialized = self.context.get("all_serialized") or []
-        return resolve_section_product_ids(obj, ctx, all_serialized)
+        cache = getattr(self, "_resolved_ids_cache", None)
+        if cache is None:
+            cache = self._resolved_ids_cache = {}
+        if obj.key not in cache:
+            from catalog.placements import resolve_section_product_ids
+            ctx = self.context.get("sections_map")
+            all_serialized = self.context.get("all_serialized") or []
+            cache[obj.key] = resolve_section_product_ids(obj, ctx, all_serialized)
+        return cache[obj.key]
 
 
 class BannerSerializer(serializers.ModelSerializer):

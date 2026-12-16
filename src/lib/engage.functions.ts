@@ -58,23 +58,16 @@ export const reorder = createServerFn({ method: "POST" })
       `/orders/${data.orderId}/`,
       { token: context.accessToken },
     );
-    let added = 0;
-    let skipped = 0;
-    for (const item of order.order_items ?? []) {
-      if (!item.product_id) {
-        skipped += 1;
-        continue;
-      }
-      try {
-        await apiFetch("/cart/", {
+    const items = (order.order_items ?? []).filter((item) => item.product_id);
+    const results = await Promise.allSettled(
+      items.map((item) =>
+        apiFetch("/cart/", {
           method: "POST",
           token: context.accessToken,
           body: toJsonBody({ product_id: item.product_id, quantity: item.quantity }),
-        });
-        added += 1;
-      } catch {
-        skipped += 1;
-      }
-    }
-    return { added, skipped };
+        }),
+      ),
+    );
+    const added = results.filter((r) => r.status === "fulfilled").length;
+    return { added, skipped: (order.order_items?.length ?? 0) - added };
   });

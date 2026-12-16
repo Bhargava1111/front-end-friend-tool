@@ -15,19 +15,15 @@ export function useNotifications() {
     queryKey: ["notifications"],
     queryFn: () => fetchNotificationsClient(),
     enabled: !!session,
-    refetchInterval: session?.user?.role === "admin" ? 5_000 : 15_000,
+    refetchInterval: session?.user?.role === "admin" ? 15_000 : 30_000,
     retry: 1,
   });
 
   useEffect(() => {
     if (!session) return;
-    const id = setInterval(() => {
-      queryClient.invalidateQueries({ queryKey: ["notifications"] });
-    }, 30_000);
     const onCleared = () => queryClient.removeQueries({ queryKey: ["notifications"] });
     window.addEventListener(AUTH_CLEARED_EVENT, onCleared);
     return () => {
-      clearInterval(id);
       window.removeEventListener(AUTH_CLEARED_EVENT, onCleared);
     };
   }, [session, queryClient]);
