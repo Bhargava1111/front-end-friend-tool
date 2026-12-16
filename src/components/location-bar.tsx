@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, LocateFixed, MapPin, Store as StoreIcon } from "lucide-react";
+import { ChevronDown, LocateFixed, MapPin, Search, Store as StoreIcon } from "lucide-react";
 import { toast } from "sonner";
 import { getStoreLocations } from "@/lib/location.functions";
 import { useDeliveryLocation } from "@/lib/client-store";
@@ -12,6 +12,9 @@ import {
   formatKm,
   locationFromCoords,
   nearestStore,
+  searchPlaces,
+  type LatLng,
+  type PlaceSuggestion,
   type StoreLocation,
 } from "@/lib/geo";
 import { StoreMap } from "@/components/store-map";
@@ -132,6 +135,98 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
     location?.lat != null && location?.lng != null ? { lat: location.lat, lng: location.lng } : null;
   const near = useMemo(() => (point ? nearestStore(point, stores) : null), [point, stores]);
 
+  // Rapido-style draft pin: moving the pin only stages a spot until the user confirms.
+  const [draft, setDraft] = useState<LatLng | null>(point);
+  const [resolved, setResolved] = useState<Awaited<ReturnType<typeof locationFromCoords>> | null>(
+    null,
+  );
+  const [resolving, setResolving] = useState(false);
+  const [query, setQuery] = useState("");
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
+  const resolveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resolveSeq = useRef(0);
+  const searchSeq = useRef(0);
+  const skipNextSearch = useRef(false);
+  const locLat = location?.lat ?? null;
+  const locLng = location?.lng ?? null;
+
+  useEffect(() => {
+    if (locLat == null || locLng == null) return;
+    setDraft({ lat: locLat, lng: locLng });
+    if (location) {
+      setResolved({
+        label: location.label,
+        detail: location.detail,
+        street: location.street,
+        lat: locLat,
+        lng: locLng,
+        pincode: location.pincode,
+        source: "gps",
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locLat, locLng]);
+
+  function resolveDraft(coords: LatLng) {
+    if (resolveTimer.current) clearTimeout(resolveTimer.current);
+    const seq = ++resolveSeq.current;
+    setResolving(true);
+    resolveTimer.current = setTimeout(async () => {
+      try {
+        const next = await locationFromCoords(coords, stores);
+        if (seq !== resolveSeq.current) return;
+        setResolved(next);
+      } catch {
+        if (seq === resolveSeq.current) setResolved(null);
+      } finally {
+        if (seq === resolveSeq.current) setResolving(false);
+      }
+    }, 400);
+  }
+
+  function handlePinChange(coords: LatLng) {
+    setDraft(coords);
+    resolveDraft(coords);
+  }
+
+  function confirmDraft() {
+    if (!draft || !resolved) return;
+    setLocation({
+      label: resolved.label,
+      detail: resolved.detail,
+      street: resolved.street,
+      lat: draft.lat,
+      lng: draft.lng,
+      pincode: resolved.pincode,
+      source: "gps",
+    });
+    toast.success("Delivery location saved");
+    onDone?.();
+  }
+
+  useEffect(() => {
+    if (skipNextSearch.current) {
+      skipNextSearch.current = false;
+      return;
+    }
+    const trimmed = query.trim();
+    if (trimmed.length < 3) {
+      setSuggestions([]);
+      return;
+    }
+    const seq = ++searchSeq.current;
+    const timer = setTimeout(async () => {
+      try {
+        const results = await searchPlaces(trimmed, point);
+        if (seq === searchSeq.current) setSuggestions(results);
+      } catch {
+        if (seq === searchSeq.current) setSuggestions([]);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
+
   async function detect() {
     setLocating(true);
     try {
@@ -142,6 +237,8 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
         coords.accuracy,
       );
       setLocation(next);
+      setDraft({ lat: next.lat, lng: next.lng });
+      setResolved(next);
       toast.success(
         coords.accuracy && coords.accuracy > 150
           ? "Location saved, but accuracy is low — try again outdoors"
@@ -167,22 +264,79 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
         </div>
       )}
 
+      <div className="relative">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search street, area or landmark"
+            className="pl-9"
+            aria-label="Search for a place"
+          />
+        </div>
+        {suggestions.length > 0 && (
+          <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-2xl border border-border bg-card shadow-lg">
+            {suggestions.map((s, i) => (
+              <button
+                key={`${s.lat}-${s.lng}-${i}`}
+                type="button"
+                className="flex w-full items-start gap-2 px-3 py-2.5 text-left hover:bg-secondary/60"
+                onClick={() => {
+                  const coords = { lat: s.lat, lng: s.lng };
+                  setDraft(coords);
+                  resolveDraft(coords);
+                  skipNextSearch.current = true;
+                  setQuery(s.label);
+                  setSuggestions([]);
+                }}
+              >
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium text-foreground">
+                    {s.label}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground">{s.detail}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       <StoreMap
         stores={stores}
-        center={point}
+        center={draft ?? point}
         activeId={near?.store.id ?? null}
-        onSelect={(s) =>
-          setLocation({
-            label: storeLabel(s.name),
-            detail: s.address_text,
-            lat: s.latitude,
-            lng: s.longitude,
-            pincode: s.pincode,
-            source: "store",
-          })
-        }
-        className="h-52"
+        onSelect={(s) => {
+          const coords = { lat: s.latitude, lng: s.longitude };
+          setDraft(coords);
+          resolveDraft(coords);
+        }}
+        onCenterChange={handlePinChange}
+        className="h-72"
       />
+
+      <div className="rounded-2xl border border-border bg-card p-3">
+        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <MapPin className="h-3.5 w-3.5 text-primary" /> Delivery spot
+        </p>
+        {resolving ? (
+          <p className="mt-1 text-sm text-muted-foreground">Detecting address…</p>
+        ) : resolved ? (
+          <>
+            <p className="mt-1 text-sm font-semibold text-foreground">{resolved.label}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{resolved.detail}</p>
+          </>
+        ) : (
+          <p className="mt-1 text-sm text-muted-foreground">
+            Drag the pin or tap the map to pick your exact spot.
+          </p>
+        )}
+        <Button onClick={confirmDraft} disabled={!draft || !resolved || resolving} className="mt-3 w-full">
+          Confirm location
+        </Button>
+      </div>
 
       <Button onClick={detect} disabled={locating} className="w-full gap-2">
         <LocateFixed className="h-4 w-4" />

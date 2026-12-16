@@ -317,3 +317,26 @@ export async function coordsFromPincode(
     return null;
   }
 }
+
+export type PlaceSuggestion = {
+  label: string;
+  detail: string;
+  lat: number;
+  lng: number;
+  pincode?: string | null;
+  city?: string | null;
+  state?: string | null;
+};
+
+/** Place search for the location picker (backend Photon proxy, India-biased). */
+export async function searchPlaces(q: string, bias?: LatLng | null): Promise<PlaceSuggestion[]> {
+  const params = new URLSearchParams({ q });
+  if (bias) {
+    params.set("lat", String(bias.lat));
+    params.set("lng", String(bias.lng));
+  }
+  const res = await fetch(`${getApiBase()}/geocode/search/?${params.toString()}`);
+  if (!res.ok) return [];
+  const data = (await res.json()) as PlaceSuggestion[] | { results?: PlaceSuggestion[] };
+  return Array.isArray(data) ? data : (data.results ?? []);
+}

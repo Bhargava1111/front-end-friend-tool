@@ -282,6 +282,84 @@ def _photon_forward_pincode(pincode: str) -> tuple[float, float] | None:
     return None
 
 
+def _photon_search_places(query: str, lat: float | None = None, lng: float | None = None, limit: int = 8) -> list[dict]:
+    params = {"q": query, "limit": limit, "countrycodes": "in"}
+    if lat is not None and lng is not None:
+        params["lat"] = lat
+        params["lon"] = lng
+    data = _fetch_json(f"{PHOTON_SEARCH}?{urlencode(params)}")
+    if not isinstance(data, dict):
+        return []
+
+    results = []
+    for feature in data.get("features") or []:
+        props = feature.get("properties") or {}
+        coords = (feature.get("geometry") or {}).get("coordinates") or []
+        if len(coords) < 2:
+            continue
+        street = " ".join(
+            part
+            for part in [
+                str(props.get("housenumber") or "").strip(),
+                str(props.get("street") or "").strip(),
+            ]
+            if part
+        ) or str(props.get("name") or "").strip()
+        district = _normalize_area_name(str(props.get("district") or props.get("locality") or ""))
+        city = _normalize_area_name(
+            str(props.get("city") or props.get("county") or props.get("state_district") or "")
+        )
+        state = str(props.get("state") or "").strip()
+        postcode = str(props.get("postcode") or "").strip()
+        label_parts = _unique_parts(street, district, city)
+        label = ", ".join(label_parts[:3]) if label_parts else str(props.get("name") or "Place")
+        detail = " · ".join(_unique_parts(street, district, city, state, postcode))
+        results.append(
+            {
+                "label": label,
+                "detail": detail,
+                "lat": float(coords[1]),
+                "lng": float(coords[0]),
+                "pincode": postcode or None,
+                "city": city or None,
+                "state": state or None,
+            }
+        )
+    return results
+
+
+class GeocodeSearchView(APIView):
+    """Place search for the location picker (Photon, India-biased)."""
+
+    def get(self, request):
+        query = str(request.query_params.get("q") or "").strip()
+        if len(query) < 3:
+            return Response([])
+
+        lat = lng = None
+        try:
+            if request.query_params.get("lat") and request.query_params.get("lng"):
+                lat = float(request.query_params["lat"])
+                lng = float(request.query_params["lng"])
+        except (TypeError, ValueError):
+            lat = lng = None
+
+        cache_key = f"geocode:search:{query.lower()}:{round(lat, 2) if lat is not None else ''}:{round(lng, 2) if lng is not None else ''}"
+        try:
+            cached = cache.get(cache_key)
+        except Exception:
+            cached = None
+        if cached is not None:
+            return Response(cached)
+
+        results = _photon_search_places(query, lat, lng)
+        try:
+            cache.set(cache_key, results, 3600)
+        except Exception:
+            pass
+        return Response(results)
+
+
 class ForwardGeocodeView(APIView):
     """Resolve a pincode to approximate coordinates for map placement."""
 
