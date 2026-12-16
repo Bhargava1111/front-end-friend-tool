@@ -1,8 +1,11 @@
 import json
 import math
 import re
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+
+from django.core.cache import cache
 
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -23,7 +26,7 @@ def _pick_address_field(address: dict, *keys: str) -> str:
     return ""
 
 
-def _fetch_json(url: str, *, timeout: int = 8) -> dict | list | None:
+def _fetch_json(url: str, *, timeout: int = 5) -> dict | list | None:
     try:
         req = Request(url, headers={"User-Agent": USER_AGENT})
         with urlopen(req, timeout=timeout) as resp:
@@ -125,7 +128,12 @@ def _nominatim_reverse(lat: float, lng: float) -> dict | None:
 
 
 def _resolve_location(lat: float, lng: float) -> dict:
-    photon = _photon_reverse(lat, lng) or {}
+    # Photon and Nominatim are independent — fetch both in parallel.
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        photon_future = executor.submit(_photon_reverse, lat, lng)
+        nominatim_future = executor.submit(_nominatim_reverse, lat, lng)
+        photon = photon_future.result() or {}
+        nominatim = nominatim_future.result()
 
     street = ""
     if photon.get("name") and photon.get("osm_key") == "highway":
@@ -145,7 +153,6 @@ def _resolve_location(lat: float, lng: float) -> dict:
     state = str(photon.get("state") or "").strip()
     postcode = str(photon.get("postcode") or "").strip()
 
-    nominatim = _nominatim_reverse(lat, lng)
     address = (nominatim or {}).get("address") or {}
 
     if not street:
@@ -209,12 +216,9 @@ def _resolve_location(lat: float, lng: float) -> dict:
 
     display_name = str((nominatim or {}).get("display_name") or "").strip()
 
-    if street and district and district.casefold() not in street.casefold():
-        label = f"{street}, {district}"
-    elif street and area:
-        label = f"{street}, {area}"
-    elif street and city:
-        label = f"{street}, {city}"
+    if street:
+        label_parts = _unique_parts(street, district, suburb, locality, city)
+        label = ", ".join(label_parts[:3]) if len(label_parts) >= 2 else street
     elif area and city and area != city:
         label = f"{area}, {city}"
     elif street:
@@ -321,10 +325,24 @@ class ReverseGeocodeView(APIView):
         except (TypeError, ValueError):
             return Response({"detail": "lat and lng must be numbers."}, status=400)
 
+        cache_key = f"geocode:reverse:{round(lat_f, 3)}:{round(lng_f, 3)}"
         try:
-            return Response(_resolve_location(lat_f, lng_f))
+            cached = cache.get(cache_key)
+        except Exception:
+            cached = None
+        if cached is not None:
+            return Response(cached)
+
+        try:
+            result = _resolve_location(lat_f, lng_f)
         except Exception:
             return Response({"detail": "Could not resolve location."}, status=502)
+
+        try:
+            cache.set(cache_key, result, 3600)
+        except Exception:
+            pass
+        return Response(result)
 
 
 class StoreListView(APIView):

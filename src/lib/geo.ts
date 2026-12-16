@@ -155,6 +155,7 @@ async function reverseGeocodeBigDataCloud(lat: number, lng: number): Promise<Rev
     detail: detail || `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
     suburb,
     city,
+    state: data.principalSubdivision || undefined,
     pincode: data.postcode || undefined,
   };
 }
@@ -207,8 +208,8 @@ export async function addressFromCoords(lat: number, lng: number): Promise<Parse
   return {
     line1: place.street || place.label.split(",")[0] || "",
     line2: "",
-    city: "",
-    state: "",
+    city: place.city || "",
+    state: place.state || "",
     pincode: place.pincode || "",
     latitude: lat,
     longitude: lng,
@@ -223,7 +224,18 @@ export async function detectCurrentAddress() {
 }
 
 /** Resolve GPS coordinates to a human-readable street + area name. */
-export async function reverseGeocodeLabel(lat: number, lng: number) {
+export async function reverseGeocodeLabel(
+  lat: number,
+  lng: number,
+): Promise<{
+  label: string;
+  detail: string;
+  pincode?: string | null;
+  street?: string | null;
+  suburb?: string | null;
+  city?: string | null;
+  state?: string | null;
+}> {
   try {
     const res = await fetch(
       `${getApiBase()}/geocode/reverse/?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
@@ -235,6 +247,9 @@ export async function reverseGeocodeLabel(lat: number, lng: number) {
         detail: data.detail || `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
         pincode: data.pincode || undefined,
         street: data.street || undefined,
+        suburb: data.suburb || undefined,
+        city: data.city || undefined,
+        state: data.state || undefined,
       };
     }
   } catch {
@@ -265,10 +280,10 @@ export async function locationFromCoords(
   return {
     label: place.label,
     detail: storeNote ? `${place.detail}${accuracy} · ${storeNote}` : `${place.detail}${accuracy}`,
-    street: place.street,
+    street: place.street ?? undefined,
     lat: coords.lat,
     lng: coords.lng,
-    pincode: place.pincode,
+    pincode: place.pincode ?? undefined,
     source: "gps" as const,
   };
 }

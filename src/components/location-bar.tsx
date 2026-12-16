@@ -81,10 +81,16 @@ export function LocationBar({ className }: { className?: string }) {
         ? "Set delivery location"
         : "Detecting location…";
 
-  const sublabel =
-    location?.source === "gps" && location.detail
-      ? location.detail.split(" · ±")[0].split(" · ")[0]
-      : null;
+  const sublabel = (() => {
+    if (location?.source !== "gps" || !location.detail) return null;
+    const parts = location.detail
+      .split(" · ±")[0]
+      .split(" · ")
+      .map((p) => p.trim())
+      .filter((p) => p && !/^\d+(\.\d+)?\s*(km|m) from /.test(p));
+    // Show the most informative tail (area · city · state · pincode), not just the street.
+    return parts.length > 1 ? parts.slice(-3).join(" · ") : null;
+  })();
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
