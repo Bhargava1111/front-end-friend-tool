@@ -7,7 +7,7 @@ import { projectPoints, unprojectPoint, type LatLng, type StoreLocation } from "
 const BROWSER_KEY = env.googleMapsApiKey || undefined;
 const TRACKING_ID = env.googleMapsTrackingId || undefined;
 const MAPS_API_BASE = env.googleMapsApiKey
-  ? `https://maps.googleapis.com/maps/api/js?key=${env.googleMapsApiKey}`
+  ? `https://maps.googleapis.com/maps/api/js?key=${env.googleMapsApiKey}&libraries=places`
   : "";
 
 declare global {

@@ -428,7 +428,7 @@ class GeocodeSearchView(APIView):
         except (TypeError, ValueError):
             lat = lng = None
 
-        cache_key = f"geocode:search:v2:{query.lower()}:{round(lat, 2) if lat is not None else ''}:{round(lng, 2) if lng is not None else ''}"
+        cache_key = f"geocode:search:v3:{query.lower()}:{round(lat, 2) if lat is not None else ''}:{round(lng, 2) if lng is not None else ''}"
         try:
             cached = cache.get(cache_key)
         except Exception:
@@ -489,7 +489,7 @@ class ReverseGeocodeView(APIView):
         except (TypeError, ValueError):
             return Response({"detail": "lat and lng must be numbers."}, status=400)
 
-        cache_key = f"geocode:reverse:v2:{round(lat_f, 3)}:{round(lng_f, 3)}"
+        cache_key = f"geocode:reverse:v3:{round(lat_f, 3)}:{round(lng_f, 3)}"
         try:
             cached = cache.get(cache_key)
         except Exception:

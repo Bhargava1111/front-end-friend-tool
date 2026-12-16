@@ -329,8 +329,86 @@ export type PlaceSuggestion = {
   state?: string | null;
 };
 
-/** Place search for the location picker (backend Photon proxy, India-biased). */
+/**
+ * Google Places Autocomplete (client-side, same browser key as the map).
+ * Best for exact POI names (PGs, shops, temples). Returns null when the
+ * Places library/API is unavailable so callers can fall back to the backend.
+ */
+function googlePlacePredictions(q: string, bias?: LatLng | null): Promise<PlaceSuggestion[] | null> {
+  return new Promise((resolve) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const g = (typeof window !== "undefined" ? (window as any).google : undefined) as any;
+    const AutocompleteService = g?.maps?.places?.AutocompleteService;
+    if (!AutocompleteService) {
+      resolve(null);
+      return;
+    }
+    try {
+      const sessionToken = new g.maps.places.AutocompleteSessionToken();
+      const request: Record<string, unknown> = {
+        input: q,
+        componentRestrictions: { country: "in" },
+        sessionToken,
+      };
+      if (bias) {
+        request.location = new g.maps.LatLng(bias.lat, bias.lng);
+        request.radius = 8000;
+      }
+      const service = new AutocompleteService();
+      service.getPlacePredictions(request, (preds: Array<{ place_id: string; description?: string; structured_formatting?: { main_text?: string; secondary_text?: string } }>, status: string) => {
+        if (status !== "OK" || !preds?.length) {
+          resolve(null);
+          return;
+        }
+        const placesService = new g.maps.places.PlacesService(document.createElement("div"));
+        const top = preds.slice(0, 6);
+        const out: Array<PlaceSuggestion | null> = top.map(() => null);
+        let done = 0;
+        top.forEach((pred, i) => {
+          placesService.getDetails(
+            {
+              placeId: pred.place_id,
+              fields: ["name", "formatted_address", "geometry", "address_components"],
+              sessionToken,
+            },
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (place: any, detStatus: string) => {
+              done += 1;
+              const loc = place?.geometry?.location;
+              if (detStatus === "OK" && place && loc) {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const comps: any[] = place.address_components ?? [];
+                const comp = (t: string) =>
+                  comps.find((c) => c.types?.includes(t))?.longText ?? "";
+                out[i] = {
+                  label: place.name || pred.structured_formatting?.main_text || q,
+                  detail: place.formatted_address || pred.description || "",
+                  lat: loc.lat(),
+                  lng: loc.lng(),
+                  pincode: comp("postal_code") || null,
+                  city: comp("locality") || comp("administrative_area_level_2") || null,
+                  state: comp("administrative_area_level_1") || null,
+                };
+              }
+              if (done >= top.length) {
+                const filled = out.filter((x): x is PlaceSuggestion => x !== null);
+                resolve(filled.length ? filled : null);
+              }
+            },
+          );
+        });
+      });
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/** Place search for the location picker (Google Places first, backend fallback). */
 export async function searchPlaces(q: string, bias?: LatLng | null): Promise<PlaceSuggestion[]> {
+  const fromGoogle = await googlePlacePredictions(q, bias);
+  if (fromGoogle && fromGoogle.length) return fromGoogle;
+
   const params = new URLSearchParams({ q });
   if (bias) {
     params.set("lat", String(bias.lat));
