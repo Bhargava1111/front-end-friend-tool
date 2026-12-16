@@ -173,29 +173,34 @@ function CheckoutPage() {
           currency?: string;
         };
 
+        const keyId = intent.key_id;
+        const gatewayOrderId = intent.order_id;
+        const paymentId = intent.payment_id;
+        const amount = intent.amount;
         if (
           intent.gateway !== "razorpay" ||
-          !intent.key_id ||
-          !intent.order_id ||
-          !intent.payment_id ||
-          !intent.amount
+          !keyId ||
+          !gatewayOrderId ||
+          !paymentId ||
+          !amount
         ) {
           throw new Error("Online payment is not configured for this store yet.");
         }
 
         const loaded = await loadRazorpayCheckout();
-        if (!loaded || !window.Razorpay) {
+        const RazorpayCtor = window.Razorpay;
+        if (!loaded || !RazorpayCtor) {
           throw new Error("Could not load the secure payment window.");
         }
 
         const response = await new Promise<RazorpaySuccessResponse>((resolve, reject) => {
-          const razorpay = new window.Razorpay({
-            key: intent.key_id,
-            amount: intent.amount,
+          const razorpay = new RazorpayCtor({
+            key: keyId,
+            amount,
             currency: intent.currency || "INR",
             name: settings.site_profile.store_name || "Sri Mahalakshmi Stores",
             description: `Order ${res.orderNumber}`,
-            order_id: intent.order_id,
+            order_id: gatewayOrderId,
             prefill: {
               name: selectedAddress?.recipient_name || user?.full_name || undefined,
               email: user?.email || undefined,
@@ -213,7 +218,7 @@ function CheckoutPage() {
 
         await verifyPayment({
           data: {
-            payment_id: intent.payment_id,
+            payment_id: paymentId,
             gateway_order_id: response.razorpay_order_id,
             gateway_payment_id: response.razorpay_payment_id,
             signature: response.razorpay_signature,

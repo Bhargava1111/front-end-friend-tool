@@ -294,6 +294,25 @@ class AppConfigView(APIView):
         saved_profile = settings_map.get("site_profile") or {}
         site_profile = {**profile_defaults, **{k: v for k, v in saved_profile.items() if v}}
 
+        def setting_number(key, fallback):
+            try:
+                return float(settings_map.get(key, fallback))
+            except (TypeError, ValueError):
+                return float(fallback)
+
+        store_settings = {
+            "delivery_fee": setting_number("delivery_fee", settings.DEFAULT_DELIVERY_FEE),
+            "free_delivery_above": setting_number(
+                "free_delivery_above", settings.DEFAULT_FREE_DELIVERY_ABOVE
+            ),
+            "tax_rate": setting_number("tax_rate", settings.DEFAULT_TAX_RATE),
+            "maintenance_mode": bool(settings_map.get("maintenance_mode", False)),
+            "support_phone": str(settings_map.get("support_phone") or "+91 93908 72628"),
+            "support_email": str(
+                settings_map.get("support_email") or "care@srimahalakshmistores.in"
+            ),
+        }
+
         from storeops.services.payments import ONLINE_PAYMENT_METHODS, gateway_config
 
         gateway = gateway_config()
@@ -312,6 +331,7 @@ class AppConfigView(APIView):
             "app_version": settings_map.get("app_version", {"version": "2.5.0", "force_update": False}),
             "gst": settings_map.get("gst", {"cgst": 2.5, "sgst": 2.5, "hsn": "2106"}),
             "payment_gateway": payment_gateway,
+            "store_settings": store_settings,
             "site_profile": site_profile,
             "vapid_public_key": settings.VAPID_PUBLIC_KEY or None,
         })

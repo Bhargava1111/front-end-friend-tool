@@ -34,10 +34,28 @@ export async function getStorefrontMeta() {
     apiFetch<{
       site_profile?: Partial<StoreSettings["site_profile"]>;
       payment_gateway?: StoreSettings["payment_gateway"];
+      store_settings?: Partial<StoreSettings>;
     }>("/app/config/").catch(() => null),
   ]);
 
   const settings = { ...DEFAULT_SETTINGS } as StoreSettings;
+  if (appConfig?.store_settings) {
+    const saved = appConfig.store_settings;
+    const toNumber = (value: unknown, fallback: number) => {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : fallback;
+    };
+
+    settings.delivery_fee = toNumber(saved.delivery_fee, DEFAULT_SETTINGS.delivery_fee);
+    settings.free_delivery_above = toNumber(
+      saved.free_delivery_above,
+      DEFAULT_SETTINGS.free_delivery_above,
+    );
+    settings.tax_rate = toNumber(saved.tax_rate, DEFAULT_SETTINGS.tax_rate);
+    settings.maintenance_mode = Boolean(saved.maintenance_mode);
+    if (saved.support_phone) settings.support_phone = String(saved.support_phone);
+    if (saved.support_email) settings.support_email = String(saved.support_email);
+  }
   if (appConfig?.site_profile) {
     settings.site_profile = { ...DEFAULT_SETTINGS.site_profile, ...appConfig.site_profile };
   }

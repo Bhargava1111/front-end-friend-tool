@@ -39,7 +39,7 @@ export type StoreSettings = {
 export const DEFAULT_SETTINGS: StoreSettings = {
   delivery_fee: 40,
   free_delivery_above: 499,
-  tax_rate: 5,
+  tax_rate: 0,
   maintenance_mode: false,
   support_phone: "+91 93908 72628",
   support_email: "care@srimahalakshmistores.in",
