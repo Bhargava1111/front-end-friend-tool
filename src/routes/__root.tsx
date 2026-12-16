@@ -16,6 +16,7 @@ import { IosInstallPrompt } from "@/components/ios-install-prompt";
 import { LanguageSync } from "@/components/language-sync";
 import { PushNotifications } from "@/components/push-notifications";
 import { AdminNotificationAlerts } from "@/components/admin-notification-alerts";
+import { UpdateWatcher } from "@/components/update-watcher";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -163,6 +164,7 @@ function RootComponent() {
       <IosInstallPrompt />
       <Outlet />
       <ChatSupport />
+      <UpdateWatcher />
       <AppUpdateDialog />
       <Toaster position="top-center" richColors />
     </QueryClientProvider>
