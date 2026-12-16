@@ -235,6 +235,7 @@ export async function reverseGeocodeLabel(
   suburb?: string | null;
   city?: string | null;
   state?: string | null;
+  landmark?: string | null;
 }> {
   try {
     const res = await fetch(
@@ -250,6 +251,7 @@ export async function reverseGeocodeLabel(
         suburb: data.suburb || undefined,
         city: data.city || undefined,
         state: data.state || undefined,
+        landmark: data.landmark || undefined,
       };
     }
   } catch {
@@ -266,12 +268,61 @@ export async function reverseGeocodeLabel(
   }
 }
 
+/**
+ * Nearest named place within ~300 m via Google Places nearby search.
+ * Returns null when the Places library is unavailable or nothing is that close.
+ */
+export async function nearestGoogleLandmark(coords: LatLng): Promise<string | null> {
+  return new Promise((resolve) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const g = (typeof window !== "undefined" ? (window as any).google : undefined) as any;
+    if (!g?.maps?.places?.PlacesService) {
+      resolve(null);
+      return;
+    }
+    try {
+      const svc = new g.maps.places.PlacesService(document.createElement("div"));
+      svc.nearbySearch(
+        { location: new g.maps.LatLng(coords.lat, coords.lng), radius: 250 },
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (results: any[] | null, status: string) => {
+          if (status !== "OK" || !results?.length) {
+            resolve(null);
+            return;
+          }
+          let bestName: string | null = null;
+          let bestKm = 0.3;
+          for (const r of results) {
+            const name = String(r?.name ?? "").trim();
+            const loc = r?.geometry?.location;
+            if (!name || !loc) continue;
+            const km = distanceKm(coords, { lat: loc.lat(), lng: loc.lng() });
+            if (km <= bestKm) {
+              bestKm = km;
+              bestName = name;
+            }
+          }
+          resolve(bestName);
+        },
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 export async function locationFromCoords(
   coords: LatLng,
   stores: Array<{ latitude: number; longitude: number; name: string }>,
   accuracyM?: number,
 ) {
   const place = await reverseGeocodeLabel(coords.lat, coords.lng);
+  const googleLandmark = await nearestGoogleLandmark(coords);
+  const landmark = googleLandmark || place.landmark || undefined;
+  const detailWithLandmark =
+    landmark && !place.detail.includes(landmark)
+      ? `${place.detail} · Near ${landmark}`
+      : place.detail;
   const closest = nearestStore(coords, stores);
   const accuracy = accuracyM ? ` · ±${Math.round(accuracyM)} m` : "";
   const storeNote =
@@ -280,8 +331,11 @@ export async function locationFromCoords(
       : null;
   return {
     label: place.label,
-    detail: storeNote ? `${place.detail}${accuracy} · ${storeNote}` : `${place.detail}${accuracy}`,
+    detail: storeNote
+      ? `${detailWithLandmark}${accuracy} · ${storeNote}`
+      : `${detailWithLandmark}${accuracy}`,
     street: place.street ?? undefined,
+    landmark,
     lat: coords.lat,
     lng: coords.lng,
     pincode: place.pincode ?? undefined,

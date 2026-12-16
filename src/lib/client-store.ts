@@ -59,6 +59,7 @@ export type DeliveryLocation = {
   label: string;
   detail: string;
   street?: string;
+  landmark?: string;
   lat: number | null;
   lng: number | null;
   pincode?: string;

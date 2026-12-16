@@ -159,12 +159,16 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
         label: location.label,
         detail: location.detail,
         street: location.street,
+        landmark: location.landmark,
         lat: locLat,
         lng: locLng,
         pincode: location.pincode,
         source: "gps",
       });
     }
+    // Refresh from the geocoder so landmark/city improvements apply to
+    // locations saved before they existed (backend grid cache keeps this fast).
+    resolveDraft({ lat: locLat, lng: locLng });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locLat, locLng]);
 
@@ -196,6 +200,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
       label: resolved.label,
       detail: resolved.detail,
       street: resolved.street,
+      landmark: resolved.landmark,
       lat: draft.lat,
       lng: draft.lng,
       pincode: resolved.pincode,
