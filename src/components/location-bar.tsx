@@ -58,7 +58,7 @@ function useAutoLocation(stores: StoreLocation[]) {
           stores,
           coords.accuracy,
         );
-        setLocation(next);
+        setLocation({ ...next, picked: true });
         setDetectFailed(false);
       } catch {
         setDetectFailed(true);
@@ -179,7 +179,10 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
     void resolveDraft(coords).then((next) => {
       if (!next) return;
       const saved = useDeliveryLocation.getState().location;
-      if (!saved || saved.lat !== coords.lat || saved.lng !== coords.lng) return;
+      // Never touch a spot the user picked: only legacy saves (no `picked`)
+      // may carry stale metadata from older builds.
+      if (!saved || saved.picked) return;
+      if (saved.lat !== coords.lat || saved.lng !== coords.lng) return;
       const pincodeChanged = Boolean(saved.pincode && next.pincode && saved.pincode !== next.pincode);
       const staleStoreNote = /\d[\d.,]*\s*(km|m) from /.test(saved.detail);
       if (pincodeChanged || staleStoreNote) {
@@ -193,6 +196,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
           pincode: next.pincode ?? saved.pincode,
           city: next.city ?? saved.city,
           state: next.state ?? saved.state,
+          picked: true,
         });
       }
     });
@@ -284,6 +288,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
       pincode: resolved.pincode,
       city: resolved.city ?? undefined,
       state: resolved.state ?? undefined,
+      picked: true,
       source: "gps",
     });
     toast.success("Delivery location saved");
@@ -328,7 +333,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
         stores,
         coords.accuracy,
       );
-      setLocation(next);
+      setLocation({ ...next, picked: true });
       setDraft({ lat: next.lat, lng: next.lng });
       setResolved(next);
       toast.success(
@@ -475,6 +480,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
               lat: match?.latitude ?? null,
               lng: match?.longitude ?? null,
               pincode,
+              picked: true,
               source: "manual",
             });
             toast.success("Delivery pincode saved");
@@ -504,6 +510,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
                     lat: s.latitude,
                     lng: s.longitude,
                     pincode: s.pincode,
+                    picked: true,
                     source: "store",
                   });
                   toast.success("Delivery store selected");

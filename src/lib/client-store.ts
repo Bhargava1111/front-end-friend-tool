@@ -65,6 +65,8 @@ export type DeliveryLocation = {
   pincode?: string;
   city?: string;
   state?: string;
+  /** Set once the user (or GPS) picked this spot; legacy saves lack it and may be repaired. */
+  picked?: boolean;
   source: "gps" | "address" | "manual" | "store";
 };
 
