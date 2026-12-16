@@ -217,6 +217,13 @@ def _resolve_location(lat: float, lng: float) -> dict:
         if cross_name and cross_km <= 0.4:
             street = cross_name
 
+    # Nearest named feature from Nominatim (zoom=18) — a genuine nearby
+    # landmark (college, temple, PG, shop…) when it isn't just the street/area.
+    poi_landmark = str((nominatim or {}).get("name") or "").strip()
+    known_parts = {p.casefold() for p in (street, locality, district, suburb) if p}
+    if not poi_landmark or poi_landmark.casefold() in known_parts:
+        poi_landmark = ""
+
     area_parts = _unique_parts(locality, district, suburb)
     area = ", ".join(area_parts)
 
@@ -243,7 +250,14 @@ def _resolve_location(lat: float, lng: float) -> dict:
     line2_parts = [part for part in area_parts if part.casefold() != line1.casefold()]
     line2 = ", ".join(line2_parts)
 
-    detail_parts = _unique_parts(street, *area_parts, city, state, postcode)
+    detail_parts = _unique_parts(
+        street,
+        *(["Near " + poi_landmark] if poi_landmark else []),
+        *area_parts,
+        city,
+        state,
+        postcode,
+    )
 
     return {
         "label": label,
@@ -255,7 +269,8 @@ def _resolve_location(lat: float, lng: float) -> dict:
         "pincode": postcode or None,
         "line1": line1,
         "line2": line2 or None,
-        "landmark": locality if locality and locality not in {line1, line2} else None,
+        "landmark": poi_landmark
+        or (locality if locality and locality not in {line1, line2} else None),
         "latitude": lat,
         "longitude": lng,
     }
