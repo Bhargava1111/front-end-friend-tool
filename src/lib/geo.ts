@@ -472,6 +472,52 @@ async function googlePlacePredictions(q: string, bias?: LatLng | null): Promise<
   }
 }
 
+/**
+ * Exact details (name, address, coordinates) for a place the user tapped on
+ * the map. Reverse geocoding coordinates can only see the street, so this is
+ * how "Sri Vengamamba PG for gents" survives instead of becoming
+ * "Devasandra Main Road".
+ */
+export async function googlePlaceDetails(placeId: string): Promise<PlaceSuggestion | null> {
+  if (typeof window === "undefined") return null;
+  const key = env.googleMapsApiKey;
+  if (!key || !placeId) return null;
+
+  try {
+    const res = await fetch(
+      `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`,
+      {
+        headers: {
+          "X-Goog-Api-Key": key,
+          "X-Goog-FieldMask":
+            "displayName,formattedAddress,location,addressComponents",
+        },
+      },
+    );
+    if (!res.ok) return null;
+    const p = (await res.json()) as {
+      displayName?: { text?: string };
+      formattedAddress?: string;
+      location?: { latitude: number; longitude: number };
+      addressComponents?: Array<{ longText?: string; types?: string[] }>;
+    };
+    if (!p.location) return null;
+    const comps = p.addressComponents ?? [];
+    const comp = (t: string) => comps.find((c) => c.types?.includes(t))?.longText ?? "";
+    return {
+      label: p.displayName?.text || p.formattedAddress || "Selected place",
+      detail: p.formattedAddress || "",
+      lat: p.location.latitude,
+      lng: p.location.longitude,
+      pincode: comp("postal_code") || null,
+      city: comp("locality") || comp("administrative_area_level_2") || null,
+      state: comp("administrative_area_level_1") || null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Place search for the location picker (Google Places first, backend fallback). */
 export async function searchPlaces(q: string, bias?: LatLng | null): Promise<PlaceSuggestion[]> {
   const fromGoogle = await googlePlacePredictions(q, bias);

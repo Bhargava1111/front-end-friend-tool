@@ -40,8 +40,11 @@ type MapProps = {
   center?: LatLng | null;
   activeId?: string | null;
   onSelect?: (store: StoreLocation) => void;
-  /** Let the user tap/drag to move the delivery pin. */
-  onCenterChange?: (coords: LatLng) => void;
+  /**
+   * Let the user tap/drag to move the delivery pin. `placeId` is set when the
+   * tap landed on a named place (POI) on the map.
+   */
+  onCenterChange?: (coords: LatLng, placeId?: string) => void;
   className?: string;
 };
 
@@ -135,11 +138,21 @@ export function StoreMap({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const g = (typeof window !== "undefined" ? window.google : undefined) as any;
     if (!hasLiveMap || !g?.maps || !mapRef.current || !onCenterChange) return;
-    const listener = mapRef.current.addListener("click", (e: { latLng: { lat: () => number; lng: () => number } }) => {
-      const lat = e.latLng.lat();
-      const lng = e.latLng.lng();
-      onCenterChange({ lat, lng });
-    });
+    const listener = mapRef.current.addListener(
+      "click",
+      (e: {
+        latLng: { lat: () => number; lng: () => number };
+        placeId?: string;
+        stop?: () => void;
+      }) => {
+        const lat = e.latLng.lat();
+        const lng = e.latLng.lng();
+        // Tapping a named place: hand its identity through and suppress the
+        // default info window so the picker can show the exact place instead.
+        if (e.placeId) e.stop?.();
+        onCenterChange({ lat, lng }, e.placeId);
+      },
+    );
     return () => g.maps.event.removeListener(listener);
   }, [hasLiveMap, onCenterChange]);
 

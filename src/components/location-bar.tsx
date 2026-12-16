@@ -10,6 +10,7 @@ import {
   distanceKm,
   etaMinutes,
   formatKm,
+  googlePlaceDetails,
   locationFromCoords,
   nearestStore,
   searchPlaces,
@@ -247,31 +248,40 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
     });
   }
 
-  function handlePinChange(coords: LatLng) {
+  async function handlePinChange(coords: LatLng, placeId?: string) {
+    // A tap on a named place (POI): use the place itself, at its own exact
+    // coordinates, instead of reverse geocoding the street around it.
+    if (placeId) {
+      const place = await googlePlaceDetails(placeId);
+      if (place) {
+        applyPinnedPlace(place);
+        return;
+      }
+    }
     pinnedPlace.current = null;
     setDraft(coords);
     resolveDraft(coords);
   }
 
-  function selectSuggestion(suggestion: PlaceSuggestion) {
-    const coords = { lat: suggestion.lat, lng: suggestion.lng };
-    pinnedPlace.current = suggestion;
+  function applyPinnedPlace(place: PlaceSuggestion) {
+    const coords = { lat: place.lat, lng: place.lng };
+    pinnedPlace.current = place;
     setDraft(coords);
     // Show the place exactly as picked, instantly; enrichment follows.
     setResolved({
-      label: suggestion.label,
-      detail: suggestion.detail,
-      street: suggestion.detail.split("·")[0]?.trim() || undefined,
+      label: place.label,
+      detail: place.detail,
+      street: place.detail.split("·")[0]?.trim() || undefined,
       landmark: undefined,
       lat: coords.lat,
       lng: coords.lng,
-      pincode: suggestion.pincode ?? undefined,
-      city: suggestion.city ?? undefined,
-      state: suggestion.state ?? undefined,
+      pincode: place.pincode ?? undefined,
+      city: place.city ?? undefined,
+      state: place.state ?? undefined,
       source: "gps",
     });
-    lastSelectedLabel.current = suggestion.label;
-    setQuery(suggestion.label);
+    lastSelectedLabel.current = place.label;
+    setQuery(place.label);
     setSuggestions([]);
     resolveDraft(coords);
   }
@@ -383,7 +393,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
             onKeyDown={(e) => {
               if (e.key === "Enter" && suggestions[0]) {
                 e.preventDefault();
-                selectSuggestion(suggestions[0]);
+                applyPinnedPlace(suggestions[0]);
               }
             }}
             placeholder="Search street, area or landmark"
@@ -398,7 +408,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
                 key={`${s.lat}-${s.lng}-${i}`}
                 type="button"
                 className="flex w-full items-start gap-2 px-3 py-2.5 text-left hover:bg-secondary/60"
-                onClick={() => selectSuggestion(s)}
+                onClick={() => applyPinnedPlace(s)}
               >
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                 <span className="min-w-0">
