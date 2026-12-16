@@ -7,6 +7,7 @@ import { useCart, useSession } from "@/hooks/use-shop";
 import { useStorefront } from "@/hooks/use-storefront";
 import { getAddresses, placeOrder } from "@/lib/shop.functions";
 import { getMyVerification, getMyVerificationClient } from "@/lib/account.functions";
+import { createPaymentIntent, verifyPayment } from "@/lib/platform.functions";
 import { useNativeFn } from "@/hooks/use-admin-fn";
 import { PageShell, TopBar } from "@/components/page-shell";
 import { FulfilmentMap } from "@/components/fulfilment-map";
@@ -40,10 +41,55 @@ export const Route = createFileRoute("/_authenticated/checkout")({
   component: CheckoutPage,
 });
 
+type RazorpaySuccessResponse = {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+};
+
+type RazorpayOptions = {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  prefill?: { name?: string; email?: string; contact?: string };
+  theme?: { color?: string };
+  modal?: { ondismiss?: () => void };
+  handler: (response: RazorpaySuccessResponse) => void;
+};
+
+type RazorpayInstance = {
+  open: () => void;
+  on: (event: string, handler: (response: unknown) => void) => void;
+};
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayOptions) => RazorpayInstance;
+  }
+}
+
+function loadRazorpayCheckout(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (window.Razorpay) {
+      resolve(true);
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 function CheckoutPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { session } = useSession();
+  const { session, user } = useSession();
   const { data: lines } = useCart();
   const { settings, coupons } = useStorefront();
   const { code: appliedCode, clear: clearCoupon } = useAppliedCoupon();
@@ -80,6 +126,21 @@ function CheckoutPage() {
   }, [addresses, addressId]);
 
   const items = lines ?? [];
+  const enabledPaymentMethods = settings.payment_gateway?.enabled_methods;
+  const availablePaymentMethods = useMemo(() => {
+    const methods = PAYMENT_METHODS.filter((m) =>
+      enabledPaymentMethods ? enabledPaymentMethods.includes(m.id) : m.id === "cod",
+    );
+    return methods.length ? methods : PAYMENT_METHODS.filter((m) => m.id === "cod");
+  }, [enabledPaymentMethods]);
+
+  useEffect(() => {
+    if (!availablePaymentMethods.some((m) => m.id === payment)) {
+      setPayment(availablePaymentMethods[0]?.id ?? "cod");
+    }
+  }, [availablePaymentMethods, payment]);
+
+  const selectedAddress = addresses?.find((a) => a.id === addressId) ?? null;
   const subtotal = cartSubtotal(items);
   const coupon = coupons.find((c) => c.code === appliedCode) ?? null;
   const validCoupon = coupon && !couponError(coupon, subtotal) ? coupon : null;
@@ -87,8 +148,8 @@ function CheckoutPage() {
   const slot = slots.find((s) => s.id === slotId) ?? slots[0];
 
   const orderMutation = useMutation({
-    mutationFn: () =>
-      submit({
+    mutationFn: async () => {
+      const res = await submit({
         data: {
           addressId: addressId!,
           notes: notes || undefined,
@@ -96,12 +157,87 @@ function CheckoutPage() {
           deliverySlot: slot?.label,
           paymentMethod: payment,
         },
-      }),
+      });
+
+      if (payment === "cod") return res;
+
+      try {
+        const intent = (await createPaymentIntent({
+          data: { order_id: res.id, method: payment },
+        })) as {
+          gateway?: string;
+          order_id?: string;
+          payment_id?: string;
+          key_id?: string;
+          amount?: number;
+          currency?: string;
+        };
+
+        if (
+          intent.gateway !== "razorpay" ||
+          !intent.key_id ||
+          !intent.order_id ||
+          !intent.payment_id ||
+          !intent.amount
+        ) {
+          throw new Error("Online payment is not configured for this store yet.");
+        }
+
+        const loaded = await loadRazorpayCheckout();
+        if (!loaded || !window.Razorpay) {
+          throw new Error("Could not load the secure payment window.");
+        }
+
+        const response = await new Promise<RazorpaySuccessResponse>((resolve, reject) => {
+          const razorpay = new window.Razorpay({
+            key: intent.key_id,
+            amount: intent.amount,
+            currency: intent.currency || "INR",
+            name: settings.site_profile.store_name || "Sri Mahalakshmi Stores",
+            description: `Order ${res.orderNumber}`,
+            order_id: intent.order_id,
+            prefill: {
+              name: selectedAddress?.recipient_name || user?.full_name || undefined,
+              email: user?.email || undefined,
+              contact: selectedAddress?.phone || user?.phone || undefined,
+            },
+            theme: { color: "#2f6b4f" },
+            modal: {
+              ondismiss: () => reject(new Error("Payment was cancelled.")),
+            },
+            handler: (paymentResponse) => resolve(paymentResponse),
+          });
+          razorpay.on("payment.failed", () => reject(new Error("Payment failed. Please try again.")));
+          razorpay.open();
+        });
+
+        await verifyPayment({
+          data: {
+            payment_id: intent.payment_id,
+            gateway_order_id: response.razorpay_order_id,
+            gateway_payment_id: response.razorpay_payment_id,
+            signature: response.razorpay_signature,
+          },
+        });
+
+        return { ...res, paymentCompleted: true };
+      } catch (e) {
+        const message = e instanceof Error ? e.message : "Payment could not be completed.";
+        toast.error(`${message} Order ${res.orderNumber} is saved and awaiting payment.`);
+        return { ...res, paymentPending: true };
+      }
+    },
     onSuccess: (res) => {
       clearCoupon();
       queryClient.invalidateQueries({ queryKey: ["cart"] });
       queryClient.invalidateQueries({ queryKey: ["orders"] });
-      toast.success(`Order ${res.orderNumber} placed!`);
+      if (!("paymentPending" in res && res.paymentPending)) {
+        toast.success(
+          "paymentCompleted" in res && res.paymentCompleted
+            ? `Payment successful. Order ${res.orderNumber} placed!`
+            : `Order ${res.orderNumber} placed!`,
+        );
+      }
       navigate({ to: "/orders/$id", params: { id: res.id } });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -222,7 +358,7 @@ function CheckoutPage() {
           <CreditCard className="h-4 w-4 text-primary" /> Payment method
         </h2>
         <div className="space-y-2">
-          {PAYMENT_METHODS.map((m) => (
+          {availablePaymentMethods.map((m) => (
             <button
               key={m.id}
               type="button"
@@ -305,7 +441,9 @@ function CheckoutPage() {
 
       <div className="flex items-center gap-2 px-4 pb-2 text-xs text-muted-foreground">
         <Truck className="h-4 w-4 text-accent" />
-        {payment === "cod" ? "Pay cash when your order arrives." : "Online payments launch soon."}
+        {payment === "cod"
+          ? "Pay cash when your order arrives."
+          : "You will be redirected to the secure Razorpay payment window."}
       </div>
 
       <div className="p-4">

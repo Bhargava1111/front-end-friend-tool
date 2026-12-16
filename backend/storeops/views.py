@@ -293,10 +293,25 @@ class AppConfigView(APIView):
         }
         saved_profile = settings_map.get("site_profile") or {}
         site_profile = {**profile_defaults, **{k: v for k, v in saved_profile.items() if v}}
+
+        from storeops.services.payments import ONLINE_PAYMENT_METHODS, gateway_config
+
+        gateway = gateway_config()
+        saved_gateway = settings_map.get("payment_gateway") or {}
+        saved_methods = saved_gateway.get("enabled_methods") if isinstance(saved_gateway, dict) else None
+        if gateway["provider"] == "razorpay" and isinstance(saved_methods, list) and saved_methods:
+            enabled_methods = ["cod", *[method for method in ONLINE_PAYMENT_METHODS if method in saved_methods]]
+        else:
+            enabled_methods = gateway["enabled_methods"]
+        payment_gateway = {
+            "provider": gateway["provider"],
+            "enabled_methods": enabled_methods,
+        }
+
         return Response({
             "app_version": settings_map.get("app_version", {"version": "2.5.0", "force_update": False}),
             "gst": settings_map.get("gst", {"cgst": 2.5, "sgst": 2.5, "hsn": "2106"}),
-            "payment_gateway": settings_map.get("payment_gateway", {"provider": "demo", "enabled_methods": ["cod", "upi", "card"]}),
+            "payment_gateway": payment_gateway,
             "site_profile": site_profile,
             "vapid_public_key": settings.VAPID_PUBLIC_KEY or None,
         })
@@ -340,17 +355,33 @@ class PaymentIntentView(APIView):
 
     def post(self, request):
         from storeops.models import Payment
-        from storeops.services.payments import create_payment_intent
+        from storeops.services.payments import ONLINE_PAYMENT_METHODS, create_payment_intent
 
-        order = Order.objects.get(id=request.data.get("order_id"), user=request.user)
-        method = request.data.get("method", "upi")
-        intent = create_payment_intent(order, method)
+        order = Order.objects.filter(id=request.data.get("order_id"), user=request.user).first()
+        if not order:
+            return Response({"detail": "Order not found."}, status=404)
+        if order.payment_status == "paid":
+            return Response({"detail": "This order is already paid."}, status=400)
+
+        method = str(request.data.get("method") or "upi").strip().lower()
+        if method == "cod":
+            return Response({"detail": "Cash on delivery does not require online payment."}, status=400)
+        if method not in ONLINE_PAYMENT_METHODS:
+            return Response({"detail": "Unsupported payment method."}, status=400)
+
+        try:
+            intent = create_payment_intent(order, method)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        except RuntimeError as exc:
+            return Response({"detail": str(exc)}, status=503)
+
         payment = Payment.objects.create(
             order=order,
             user=request.user,
             method=method,
             amount=order.total,
-            gateway=intent.get("gateway", "demo"),
+            gateway=intent.get("gateway", ""),
             gateway_order_id=intent.get("order_id", ""),
         )
         return Response({**intent, "payment_id": str(payment.id)})
@@ -363,7 +394,9 @@ class PaymentVerifyView(APIView):
         from storeops.models import Payment
         from storeops.services.payments import verify_payment
 
-        payment = Payment.objects.get(id=request.data.get("payment_id"), user=request.user)
+        payment = Payment.objects.filter(id=request.data.get("payment_id"), user=request.user).first()
+        if not payment:
+            return Response({"detail": "Payment not found."}, status=404)
         ok = verify_payment(
             payment.gateway,
             request.data.get("gateway_order_id", payment.gateway_order_id),

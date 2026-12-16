@@ -1,65 +1,91 @@
 import logging
 import os
-import uuid
 
 logger = logging.getLogger(__name__)
 
+ONLINE_PAYMENT_METHODS = ("upi", "card", "netbanking")
+
+
+def gateway_config() -> dict:
+    """Return the payment gateway that is actually configured at runtime.
+
+    Online methods are advertised only when Razorpay credentials are present.
+    Without them the storefront remains COD-only.
+    """
+    provider = os.getenv("PAYMENT_GATEWAY", "demo").strip().lower()
+    key_id = os.getenv("RAZORPAY_KEY_ID", "").strip()
+    key_secret = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
+    configured = provider == "razorpay" and bool(key_id and key_secret)
+
+    return {
+        "provider": "razorpay" if configured else "demo",
+        "enabled_methods": ["cod", *ONLINE_PAYMENT_METHODS] if configured else ["cod"],
+        "configured": configured,
+    }
+
 
 def create_payment_intent(order, method: str) -> dict:
-    amount_paise = int(float(order.total) * 100)
-    gateway = os.getenv("PAYMENT_GATEWAY", "demo")
+    method = (method or "").strip().lower()
+    if method not in ONLINE_PAYMENT_METHODS:
+        raise ValueError("Online payment method is not supported.")
 
-    if gateway == "razorpay":
-        key_id = os.getenv("RAZORPAY_KEY_ID", "")
-        key_secret = os.getenv("RAZORPAY_KEY_SECRET", "")
-        if key_id and key_secret:
-            try:
-                import razorpay
+    config = gateway_config()
+    if not config["configured"]:
+        raise RuntimeError("Online payments are not configured. Please use cash on delivery.")
 
-                client = razorpay.Client(auth=(key_id, key_secret))
-                rz_order = client.order.create({
-                    "amount": amount_paise,
-                    "currency": "INR",
-                    "receipt": order.order_number,
-                })
-                return {
-                    "gateway": "razorpay",
-                    "order_id": rz_order["id"],
-                    "amount": amount_paise,
-                    "currency": "INR",
-                    "key_id": key_id,
-                }
-            except Exception as exc:
-                logger.exception("Razorpay order create failed: %s", exc)
+    key_id = os.getenv("RAZORPAY_KEY_ID", "").strip()
+    key_secret = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
 
-    demo_id = f"demo_{uuid.uuid4().hex[:12]}"
+    try:
+        import razorpay
+    except ImportError as exc:
+        logger.exception("Razorpay SDK is not installed")
+        raise RuntimeError("Online payments are not configured. Please use cash on delivery.") from exc
+
+    try:
+        client = razorpay.Client(auth=(key_id, key_secret))
+        rz_order = client.order.create(
+            {
+                "amount": int(float(order.total) * 100),
+                "currency": "INR",
+                "receipt": order.order_number,
+            }
+        )
+    except Exception as exc:
+        logger.exception("Razorpay order create failed: %s", exc)
+        raise RuntimeError("Payment gateway could not start the payment. Please try again.") from exc
+
     return {
-        "gateway": "demo",
-        "order_id": demo_id,
-        "amount": amount_paise,
+        "gateway": "razorpay",
+        "order_id": rz_order["id"],
+        "amount": int(float(order.total) * 100),
         "currency": "INR",
-        "key_id": "demo_key",
-        "demo": True,
+        "key_id": key_id,
     }
 
 
 def verify_payment(gateway: str, gateway_order_id: str, gateway_payment_id: str, signature: str = "") -> bool:
-    if gateway == "demo":
-        return True
-    if gateway == "razorpay":
-        key_secret = os.getenv("RAZORPAY_KEY_SECRET", "")
-        if not key_secret:
-            return False
-        try:
-            import razorpay
+    # Demo payments must never be treated as real payments.
+    if gateway != "razorpay":
+        return False
 
-            client = razorpay.Client(auth=(os.getenv("RAZORPAY_KEY_ID", ""), key_secret))
-            client.utility.verify_payment_signature({
+    key_secret = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
+    if not key_secret or not gateway_order_id or not gateway_payment_id or not signature:
+        return False
+
+    try:
+        import razorpay
+
+        client = razorpay.Client(
+            auth=(os.getenv("RAZORPAY_KEY_ID", "").strip(), key_secret)
+        )
+        client.utility.verify_payment_signature(
+            {
                 "razorpay_order_id": gateway_order_id,
                 "razorpay_payment_id": gateway_payment_id,
                 "razorpay_signature": signature,
-            })
-            return True
-        except Exception:
-            return False
-    return False
+            }
+        )
+        return True
+    except Exception:
+        return False

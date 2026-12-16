@@ -117,7 +117,7 @@ export const FAQS: FaqItem[] = [
     topic: "Payments",
     question: "Which payment methods can I use?",
     answer:
-      "Cash on delivery is live today. UPI, cards, net banking and store wallet are shown at checkout and will be enabled shortly.",
+      "Cash on delivery is always available. Secure online payment options appear at checkout when enabled by the store. Your store wallet balance is shown in your account.",
   },
   {
     topic: "Orders",

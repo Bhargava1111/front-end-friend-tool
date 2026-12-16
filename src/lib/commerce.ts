@@ -30,6 +30,10 @@ export type StoreSettings = {
   support_phone: string;
   support_email: string;
   site_profile: SiteProfile;
+  payment_gateway?: {
+    provider: string;
+    enabled_methods?: string[];
+  };
 };
 
 export const DEFAULT_SETTINGS: StoreSettings = {
@@ -39,6 +43,7 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   maintenance_mode: false,
   support_phone: "+91 93908 72628",
   support_email: "care@srimahalakshmistores.in",
+  payment_gateway: { provider: "demo", enabled_methods: ["cod"] },
   site_profile: {
     store_name: "Sri Mahalakshmi Stores",
     about_text:
