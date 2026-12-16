@@ -143,6 +143,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
   const [resolving, setResolving] = useState(false);
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [searching, setSearching] = useState(false);
   const resolveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resolveSeq = useRef(0);
   const searchSeq = useRef(0);
@@ -212,15 +213,19 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
     const trimmed = query.trim();
     if (trimmed.length < 3) {
       setSuggestions([]);
+      setSearching(false);
       return;
     }
     const seq = ++searchSeq.current;
+    setSearching(true);
     const timer = setTimeout(async () => {
       try {
         const results = await searchPlaces(trimmed, point);
         if (seq === searchSeq.current) setSuggestions(results);
       } catch {
         if (seq === searchSeq.current) setSuggestions([]);
+      } finally {
+        if (seq === searchSeq.current) setSearching(false);
       }
     }, 350);
     return () => clearTimeout(timer);
@@ -301,6 +306,11 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
               </button>
             ))}
           </div>
+        )}
+        {query.trim().length >= 3 && !searching && suggestions.length === 0 && (
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            No matches — try a nearby street or area, or drag the pin on the map.
+          </p>
         )}
       </div>
 

@@ -344,6 +344,59 @@ def _photon_search_places(query: str, lat: float | None = None, lng: float | Non
     return results
 
 
+def _nominatim_search_places(query: str, limit: int = 8) -> list[dict]:
+    """Fallback place search via Nominatim (better for POI/PG/shop names)."""
+    params = urlencode(
+        {
+            "q": query,
+            "format": "jsonv2",
+            "addressdetails": 1,
+            "limit": limit,
+            "countrycodes": "in",
+            "accept-language": "en",
+        }
+    )
+    data = _fetch_json(f"https://nominatim.openstreetmap.org/search?{params}")
+    if not isinstance(data, list):
+        return []
+
+    results = []
+    for item in data:
+        try:
+            lat = float(item.get("lat"))
+            lng = float(item.get("lon"))
+        except (TypeError, ValueError):
+            continue
+        address = item.get("address") or {}
+        road = _pick_address_field(address, "road", "pedestrian", "footway")
+        house = _pick_address_field(address, "house_number")
+        street = f"{house} {road}".strip() if house and road else road
+        name = str(item.get("name") or "").strip()
+        suburb = _normalize_area_name(
+            _pick_address_field(address, "suburb", "neighbourhood", "quarter")
+        )
+        city = _normalize_area_name(
+            _pick_address_field(address, "city", "town", "village", "county", "state_district")
+        )
+        state = _pick_address_field(address, "state")
+        postcode = _pick_address_field(address, "postcode")
+        label_parts = _unique_parts(street or name, suburb, city)
+        label = ", ".join(label_parts[:3]) if label_parts else (item.get("display_name") or "Place")
+        detail = " · ".join(_unique_parts(street or name, suburb, city, state, postcode))
+        results.append(
+            {
+                "label": label,
+                "detail": detail,
+                "lat": lat,
+                "lng": lng,
+                "pincode": postcode or None,
+                "city": city or None,
+                "state": state or None,
+            }
+        )
+    return results
+
+
 class GeocodeSearchView(APIView):
     """Place search for the location picker (Photon, India-biased)."""
 
@@ -360,7 +413,7 @@ class GeocodeSearchView(APIView):
         except (TypeError, ValueError):
             lat = lng = None
 
-        cache_key = f"geocode:search:{query.lower()}:{round(lat, 2) if lat is not None else ''}:{round(lng, 2) if lng is not None else ''}"
+        cache_key = f"geocode:search:v2:{query.lower()}:{round(lat, 2) if lat is not None else ''}:{round(lng, 2) if lng is not None else ''}"
         try:
             cached = cache.get(cache_key)
         except Exception:
@@ -369,6 +422,8 @@ class GeocodeSearchView(APIView):
             return Response(cached)
 
         results = _photon_search_places(query, lat, lng)
+        if not results:
+            results = _nominatim_search_places(query)
         try:
             cache.set(cache_key, results, 3600)
         except Exception:
@@ -419,7 +474,7 @@ class ReverseGeocodeView(APIView):
         except (TypeError, ValueError):
             return Response({"detail": "lat and lng must be numbers."}, status=400)
 
-        cache_key = f"geocode:reverse:{round(lat_f, 3)}:{round(lng_f, 3)}"
+        cache_key = f"geocode:reverse:v2:{round(lat_f, 3)}:{round(lng_f, 3)}"
         try:
             cached = cache.get(cache_key)
         except Exception:
