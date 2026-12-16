@@ -148,11 +148,16 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
   const resolveSeq = useRef(0);
   const searchSeq = useRef(0);
   const lastSelectedLabel = useRef<string>("");
+  // When the user picks a search result, keep that place's own name/address -
+  // reverse geocoding the pin would replace "Sri Vengamamba PG for gents"
+  // with the surrounding street.
+  const pinnedPlace = useRef<PlaceSuggestion | null>(null);
   const locLat = location?.lat ?? null;
   const locLng = location?.lng ?? null;
 
   useEffect(() => {
     if (locLat == null || locLng == null) return;
+    pinnedPlace.current = null;
     setDraft({ lat: locLat, lng: locLng });
     if (location) {
       setResolved({
@@ -203,11 +208,29 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
     return new Promise((resolve) => {
       resolveTimer.current = setTimeout(async () => {
         try {
-          const next = await locationFromCoords(coords, stores);
+          const geo = await locationFromCoords(coords, stores);
           if (seq !== resolveSeq.current) {
             resolve(null);
             return;
           }
+          const pinned = pinnedPlace.current;
+          const next =
+            pinned != null &&
+            Math.abs(pinned.lat - coords.lat) < 1e-6 &&
+            Math.abs(pinned.lng - coords.lng) < 1e-6
+              ? {
+                ...geo,
+                label: pinned.label,
+                detail:
+                  geo.landmark && !pinned.detail.includes(geo.landmark)
+                    ? `${pinned.detail} · Near ${geo.landmark}`
+                    : pinned.detail,
+                street: pinned.detail.split("·")[0]?.trim() || geo.street,
+                pincode: pinned.pincode ?? geo.pincode,
+                city: pinned.city ?? geo.city,
+                state: pinned.state ?? geo.state,
+              }
+            : geo;
           setResolved(next);
           resolve(next);
         } catch {
@@ -221,17 +244,32 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
   }
 
   function handlePinChange(coords: LatLng) {
+    pinnedPlace.current = null;
     setDraft(coords);
     resolveDraft(coords);
   }
 
   function selectSuggestion(suggestion: PlaceSuggestion) {
     const coords = { lat: suggestion.lat, lng: suggestion.lng };
+    pinnedPlace.current = suggestion;
     setDraft(coords);
-    resolveDraft(coords);
+    // Show the place exactly as picked, instantly; enrichment follows.
+    setResolved({
+      label: suggestion.label,
+      detail: suggestion.detail,
+      street: suggestion.detail.split("·")[0]?.trim() || undefined,
+      landmark: undefined,
+      lat: coords.lat,
+      lng: coords.lng,
+      pincode: suggestion.pincode ?? undefined,
+      city: suggestion.city ?? undefined,
+      state: suggestion.state ?? undefined,
+      source: "gps",
+    });
     lastSelectedLabel.current = suggestion.label;
     setQuery(suggestion.label);
     setSuggestions([]);
+    resolveDraft(coords);
   }
 
   function confirmDraft() {
@@ -282,6 +320,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
 
   async function detect() {
     setLocating(true);
+    pinnedPlace.current = null;
     try {
       const coords = await getDeviceCoords();
       const next = await locationFromCoords(
@@ -307,15 +346,28 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
 
   return (
     <div className="space-y-4 pb-6">
-      {location && (
-        <div className="rounded-2xl border border-border bg-secondary/30 p-3 text-sm">
-          <p className="font-semibold text-foreground">{location.label}</p>
-          {location.street && !location.label.startsWith(location.street) && (
-            <p className="mt-0.5 text-xs text-muted-foreground">{location.street}</p>
-          )}
-          <p className="mt-1 text-xs text-muted-foreground">{location.detail}</p>
-        </div>
-      )}
+      {(() => {
+        const shown = resolved ?? location;
+        if (!shown) return null;
+        const pending =
+          Boolean(location && draft) &&
+          location!.lat != null &&
+          location!.lng != null &&
+          (Math.abs(location!.lat - draft!.lat) > 1e-5 ||
+            Math.abs(location!.lng - draft!.lng) > 1e-5);
+        return (
+          <div className="rounded-2xl border border-border bg-secondary/30 p-3 text-sm">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              {pending ? "Selected spot" : "Current delivery spot"}
+            </p>
+            <p className="mt-0.5 font-semibold text-foreground">{shown.label}</p>
+            {shown.street && !shown.label.startsWith(shown.street) && (
+              <p className="mt-0.5 text-xs text-muted-foreground">{shown.street}</p>
+            )}
+            <p className="mt-1 text-xs text-muted-foreground">{shown.detail}</p>
+          </div>
+        );
+      })()}
 
       <div className="relative">
         <div className="relative">
@@ -367,6 +419,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
         activeId={near?.store.id ?? null}
         onSelect={(s) => {
           const coords = { lat: s.latitude, lng: s.longitude };
+          pinnedPlace.current = null;
           setDraft(coords);
           resolveDraft(coords);
         }}
@@ -378,13 +431,16 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
         <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           <MapPin className="h-3.5 w-3.5 text-primary" /> Delivery spot
         </p>
-        {resolving ? (
-          <p className="mt-1 text-sm text-muted-foreground">Detecting address…</p>
-        ) : resolved ? (
+        {resolved ? (
           <>
             <p className="mt-1 text-sm font-semibold text-foreground">{resolved.label}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">{resolved.detail}</p>
+            {resolving && (
+              <p className="mt-1 text-[11px] text-muted-foreground">Updating details…</p>
+            )}
           </>
+        ) : resolving ? (
+          <p className="mt-1 text-sm text-muted-foreground">Detecting address…</p>
         ) : (
           <p className="mt-1 text-sm text-muted-foreground">
             Drag the pin or tap the map to pick your exact spot.
