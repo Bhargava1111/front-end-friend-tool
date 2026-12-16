@@ -147,7 +147,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
   const resolveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resolveSeq = useRef(0);
   const searchSeq = useRef(0);
-  const skipNextSearch = useRef(false);
+  const lastSelectedLabel = useRef<string>("");
   const locLat = location?.lat ?? null;
   const locLng = location?.lng ?? null;
 
@@ -229,7 +229,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
     const coords = { lat: suggestion.lat, lng: suggestion.lng };
     setDraft(coords);
     resolveDraft(coords);
-    skipNextSearch.current = true;
+    lastSelectedLabel.current = suggestion.label;
     setQuery(suggestion.label);
     setSuggestions([]);
   }
@@ -253,11 +253,12 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
   }
 
   useEffect(() => {
-    if (skipNextSearch.current) {
-      skipNextSearch.current = false;
+    const trimmed = query.trim();
+    if (trimmed && trimmed === lastSelectedLabel.current) {
+      setSuggestions([]);
+      setSearching(false);
       return;
     }
-    const trimmed = query.trim();
     if (trimmed.length < 3) {
       setSuggestions([]);
       setSearching(false);
@@ -355,7 +356,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
         )}
         {query.trim().length >= 3 && !searching && suggestions.length === 0 && (
           <p className="mt-1.5 text-xs text-muted-foreground">
-            No matches — try a nearby street or area, or drag the pin on the map.
+            No matches yet — try a nearby street or area, or tap the place on the map.
           </p>
         )}
       </div>

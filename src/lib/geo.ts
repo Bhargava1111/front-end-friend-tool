@@ -419,7 +419,7 @@ async function googlePlacePredictions(q: string, bias?: LatLng | null): Promise<
   }
 
   try {
-    const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
+    const init: RequestInit = {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -428,7 +428,13 @@ async function googlePlacePredictions(q: string, bias?: LatLng | null): Promise<
           "places.displayName,places.formattedAddress,places.location,places.addressComponents",
       },
       body: JSON.stringify(body),
-    });
+    };
+    // One retry: transient network/limit failures should not empty the dropdown.
+    let res = await fetch("https://places.googleapis.com/v1/places:searchText", init);
+    if (!res.ok) {
+      await new Promise((r) => setTimeout(r, 500));
+      res = await fetch("https://places.googleapis.com/v1/places:searchText", init);
+    }
     if (!res.ok) return null;
     const data = (await res.json()) as {
       places?: Array<{
@@ -476,8 +482,17 @@ export async function searchPlaces(q: string, bias?: LatLng | null): Promise<Pla
     params.set("lat", String(bias.lat));
     params.set("lng", String(bias.lng));
   }
-  const res = await fetch(`${getApiBase()}/geocode/search/?${params.toString()}`);
-  if (!res.ok) return [];
-  const data = (await res.json()) as PlaceSuggestion[] | { results?: PlaceSuggestion[] };
-  return Array.isArray(data) ? data : (data.results ?? []);
+  const url = `${getApiBase()}/geocode/search/?${params.toString()}`;
+  try {
+    let res = await fetch(url);
+    if (!res.ok) {
+      await new Promise((r) => setTimeout(r, 500));
+      res = await fetch(url);
+    }
+    if (!res.ok) return [];
+    const data = (await res.json()) as PlaceSuggestion[] | { results?: PlaceSuggestion[] };
+    return Array.isArray(data) ? data : (data.results ?? []);
+  } catch {
+    return [];
+  }
 }
