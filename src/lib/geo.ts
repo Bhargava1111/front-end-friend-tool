@@ -269,47 +269,57 @@ export async function reverseGeocodeLabel(
 }
 
 /**
- * Nearest named place within ~300 m via Google Places nearby search.
- * Returns null when the Places library is unavailable or nothing is that close.
+ * Nearest named place within ~300 m via Places API (New) Nearby Search.
+ * Returns null when the key is unavailable or nothing is that close.
  */
 export async function nearestGoogleLandmark(coords: LatLng): Promise<string | null> {
-  await waitForPlacesLib();
-  return new Promise((resolve) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const g = (typeof window !== "undefined" ? (window as any).google : undefined) as any;
-    if (!g?.maps?.places?.PlacesService) {
-      resolve(null);
-      return;
-    }
-    try {
-      const svc = new g.maps.places.PlacesService(document.createElement("div"));
-      svc.nearbySearch(
-        { location: new g.maps.LatLng(coords.lat, coords.lng), radius: 250 },
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (results: any[] | null, status: string) => {
-          if (status !== "OK" || !results?.length) {
-            resolve(null);
-            return;
-          }
-          let bestName: string | null = null;
-          let bestKm = 0.3;
-          for (const r of results) {
-            const name = String(r?.name ?? "").trim();
-            const loc = r?.geometry?.location;
-            if (!name || !loc) continue;
-            const km = distanceKm(coords, { lat: loc.lat(), lng: loc.lng() });
-            if (km <= bestKm) {
-              bestKm = km;
-              bestName = name;
-            }
-          }
-          resolve(bestName);
+  if (typeof window === "undefined") return null;
+  const key = env.googleMapsApiKey;
+  if (!key) return null;
+
+  try {
+    const res = await fetch("https://places.googleapis.com/v1/places:searchNearby", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": key,
+        "X-Goog-FieldMask": "places.displayName,places.location",
+      },
+      body: JSON.stringify({
+        locationRestriction: {
+          circle: { center: { latitude: coords.lat, longitude: coords.lng }, radius: 300 },
         },
-      );
-    } catch {
-      resolve(null);
+        maxResultCount: 10,
+        languageCode: "en",
+        regionCode: "IN",
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      places?: Array<{
+        displayName?: { text?: string };
+        location?: { latitude: number; longitude: number };
+      }>;
+    };
+
+    let bestName: string | null = null;
+    let bestKm = 0.3;
+    for (const place of data.places ?? []) {
+      const name = (place.displayName?.text ?? "").trim();
+      if (!name || !place.location) continue;
+      const km = distanceKm(coords, {
+        lat: place.location.latitude,
+        lng: place.location.longitude,
+      });
+      if (km <= bestKm) {
+        bestKm = km;
+        bestName = name;
+      }
     }
-  });
+    return bestName;
+  } catch {
+    return null;
+  }
 }
 
 export async function locationFromCoords(
@@ -383,21 +393,6 @@ export type PlaceSuggestion = {
   city?: string | null;
   state?: string | null;
 };
-
-/**
- * The Maps JS loads async (libraries=places), so early searches can race it.
- * Poll briefly for google.maps.places to become available.
- */
-async function waitForPlacesLib(timeoutMs = 3000): Promise<boolean> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const g = (typeof window !== "undefined" ? (window as any).google : undefined) as any;
-    if (g?.maps?.places) return true;
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  return false;
-}
 
 /**
  * Google Places API (New) Text Search over REST, using the same browser key as
