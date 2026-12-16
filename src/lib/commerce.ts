@@ -48,9 +48,48 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   },
 };
 
-/** Effective unit price of a cart line — the chosen pack size wins over the base product. */
+type PriceTierRow = { min_qty: number; max_qty: number; unit_price: number };
+
+function normalizeTiers(
+  raw: Array<{ min_qty?: number; max_qty?: number; unit_price?: number }> | null | undefined,
+): PriceTierRow[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((t) => ({
+      min_qty: Number(t.min_qty || 1),
+      max_qty: Number(t.max_qty || 999),
+      unit_price: Number(t.unit_price || 0),
+    }))
+    .filter((t) => t.min_qty >= 1 && t.max_qty >= t.min_qty && t.unit_price > 0)
+    .sort((a, b) => a.min_qty - b.min_qty || a.max_qty - b.max_qty);
+}
+
+/**
+ * Effective unit price of a cart line, mirroring backend `unit_price_for_qty`:
+ * variant tiers win; otherwise product tiers scaled to the variant price; else base price.
+ */
 export function lineUnitPrice(line: CartLine) {
-  return Number(line.variant?.price ?? line.product.price);
+  const product = line.product;
+  const variant = line.variant ?? null;
+  const base = Number(variant?.price ?? product.price);
+  const variantTiers = normalizeTiers(variant?.price_tiers);
+  const productTiers = normalizeTiers(product.price_tiers);
+  let tiers = variantTiers.length > 0 ? variantTiers : productTiers;
+
+  if (variant && tiers.length > 0 && variantTiers.length === 0) {
+    const cover = tiers.find((t) => t.min_qty <= 1 && 1 <= t.max_qty);
+    const reference = cover ? cover.unit_price : tiers[0].unit_price;
+    if (reference > 0) {
+      const ratio = base / reference;
+      if (Math.abs(ratio - 1) >= 0.0001) {
+        tiers = tiers.map((t) => ({ ...t, unit_price: Math.round(t.unit_price * ratio * 100) / 100 }));
+      }
+    }
+  }
+
+  const qty = Math.max(1, Math.floor(Number(line.quantity) || 1));
+  const hit = tiers.find((t) => qty >= t.min_qty && qty <= t.max_qty);
+  return hit ? hit.unit_price : base;
 }
 
 export function cartSubtotal(lines: CartLine[]) {
