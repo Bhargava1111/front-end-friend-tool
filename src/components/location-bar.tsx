@@ -145,6 +145,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchRan, setSearchRan] = useState(false);
   const resolveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resolveSeq = useRef(0);
   const searchSeq = useRef(0);
@@ -259,6 +260,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
       }
     }
     pinnedPlace.current = null;
+    lastSelectedLabel.current = "";
     setDraft(coords);
     resolveDraft(coords);
   }
@@ -310,15 +312,18 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
     if (trimmed && trimmed === lastSelectedLabel.current) {
       setSuggestions([]);
       setSearching(false);
+      setSearchRan(false);
       return;
     }
     if (trimmed.length < 3) {
       setSuggestions([]);
       setSearching(false);
+      setSearchRan(false);
       return;
     }
     const seq = ++searchSeq.current;
     setSearching(true);
+    setSearchRan(false);
     const timer = setTimeout(async () => {
       try {
         const results = await searchPlaces(trimmed, point);
@@ -326,7 +331,10 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
       } catch {
         if (seq === searchSeq.current) setSuggestions([]);
       } finally {
-        if (seq === searchSeq.current) setSearching(false);
+        if (seq === searchSeq.current) {
+          setSearching(false);
+          setSearchRan(true);
+        }
       }
     }, 350);
     return () => clearTimeout(timer);
@@ -421,7 +429,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
             ))}
           </div>
         )}
-        {query.trim().length >= 3 && !searching && suggestions.length === 0 && (
+        {query.trim().length >= 3 && !searching && searchRan && suggestions.length === 0 && (
           <p className="mt-1.5 text-xs text-muted-foreground">
             No matches yet — try a nearby street or area, or tap the place on the map.
           </p>
@@ -435,6 +443,7 @@ export function LocationPicker({ onDone }: { onDone?: () => void }) {
         onSelect={(s) => {
           const coords = { lat: s.latitude, lng: s.longitude };
           pinnedPlace.current = null;
+          lastSelectedLabel.current = "";
           setDraft(coords);
           resolveDraft(coords);
         }}

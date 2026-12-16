@@ -269,13 +269,65 @@ export async function reverseGeocodeLabel(
 }
 
 /**
- * Nearest named place within ~300 m via Places API (New) Nearby Search.
- * Returns null when the key is unavailable or nothing is that close.
+ * Place categories worth recognizing around a pin. A bare Nearby Search only
+ * returns prominent landmarks (it misses PGs and small shops entirely), so we
+ * ask for the everyday categories a delivery address can be.
  */
-export async function nearestGoogleLandmark(coords: LatLng): Promise<string | null> {
-  if (typeof window === "undefined") return null;
+const NEARBY_TYPES = [
+  "lodging",
+  "restaurant",
+  "cafe",
+  "bakery",
+  "meal_takeaway",
+  "supermarket",
+  "grocery_store",
+  "convenience_store",
+  "department_store",
+  "shopping_mall",
+  "clothing_store",
+  "electronics_store",
+  "furniture_store",
+  "hardware_store",
+  "jewelry_store",
+  "pharmacy",
+  "hospital",
+  "doctor",
+  "dentist",
+  "school",
+  "university",
+  "bank",
+  "atm",
+  "post_office",
+  "police",
+  "local_government_office",
+  "library",
+  "courthouse",
+  "hindu_temple",
+  "church",
+  "mosque",
+  "park",
+  "movie_theater",
+  "museum",
+  "gym",
+  "beauty_salon",
+  "hair_salon",
+  "laundry",
+  "gas_station",
+  "parking",
+  "bus_station",
+  "train_station",
+  "transit_station",
+  "taxi_stand",
+  "electric_vehicle_charging_station",
+];
+
+type NearbyPlace = PlaceSuggestion & { km: number };
+
+/** Named places around a point, closest first (empty when unavailable). */
+async function nearbyGooglePlaces(coords: LatLng, radiusM: number): Promise<NearbyPlace[]> {
+  if (typeof window === "undefined") return [];
   const key = env.googleMapsApiKey;
-  if (!key) return null;
+  if (!key) return [];
 
   try {
     const res = await fetch("https://places.googleapis.com/v1/places:searchNearby", {
@@ -283,42 +335,50 @@ export async function nearestGoogleLandmark(coords: LatLng): Promise<string | nu
       headers: {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": key,
-        "X-Goog-FieldMask": "places.displayName,places.location",
+        "X-Goog-FieldMask":
+          "places.displayName,places.formattedAddress,places.location,places.addressComponents",
       },
       body: JSON.stringify({
+        includedTypes: NEARBY_TYPES,
         locationRestriction: {
-          circle: { center: { latitude: coords.lat, longitude: coords.lng }, radius: 300 },
+          circle: { center: { latitude: coords.lat, longitude: coords.lng }, radius: radiusM },
         },
-        maxResultCount: 10,
+        maxResultCount: 20,
         languageCode: "en",
         regionCode: "IN",
       }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const data = (await res.json()) as {
       places?: Array<{
         displayName?: { text?: string };
+        formattedAddress?: string;
         location?: { latitude: number; longitude: number };
+        addressComponents?: Array<{ longText?: string; types?: string[] }>;
       }>;
     };
 
-    let bestName: string | null = null;
-    let bestKm = 0.3;
-    for (const place of data.places ?? []) {
-      const name = (place.displayName?.text ?? "").trim();
-      if (!name || !place.location) continue;
-      const km = distanceKm(coords, {
-        lat: place.location.latitude,
-        lng: place.location.longitude,
+    const found: NearbyPlace[] = [];
+    for (const p of data.places ?? []) {
+      const name = (p.displayName?.text ?? "").trim();
+      const loc = p.location;
+      if (!name || !loc) continue;
+      const comps = p.addressComponents ?? [];
+      const comp = (t: string) => comps.find((c) => c.types?.includes(t))?.longText ?? "";
+      found.push({
+        label: name,
+        detail: p.formattedAddress || "",
+        lat: loc.latitude,
+        lng: loc.longitude,
+        pincode: comp("postal_code") || null,
+        city: comp("locality") || comp("administrative_area_level_2") || null,
+        state: comp("administrative_area_level_1") || null,
+        km: distanceKm(coords, { lat: loc.latitude, lng: loc.longitude }),
       });
-      if (km <= bestKm) {
-        bestKm = km;
-        bestName = name;
-      }
     }
-    return bestName;
+    return found.sort((a, b) => a.km - b.km);
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -327,13 +387,21 @@ export async function locationFromCoords(
   stores: Array<{ latitude: number; longitude: number; name: string }>,
   accuracyM?: number,
 ) {
-  const place = await reverseGeocodeLabel(coords.lat, coords.lng);
-  const googleLandmark = await nearestGoogleLandmark(coords);
-  const landmark = googleLandmark || place.landmark || undefined;
+  const [place, nearby] = await Promise.all([
+    reverseGeocodeLabel(coords.lat, coords.lng),
+    nearbyGooglePlaces(coords, 300),
+  ]);
+  // If the pin sits on a building, the place in it IS the address: reverse
+  // geocoding alone can only see the street ("Devasandra Main Road") and
+  // would lose "Sri Vengamamba PG for gents".
+  const onSite = nearby.find((p) => p.km <= 0.05) ?? null;
+  const landmarkPlace = nearby.find((p) => p.label !== onSite?.label) ?? null;
+  const landmark = landmarkPlace?.label || place.landmark || undefined;
+  const baseDetail = onSite?.detail || place.detail;
   const detailWithLandmark =
-    landmark && !place.detail.includes(landmark)
-      ? `${place.detail} · Near ${landmark}`
-      : place.detail;
+    landmark && !baseDetail.includes(landmark)
+      ? `${baseDetail} · Near ${landmark}`
+      : baseDetail;
   const closest = nearestStore(coords, stores);
   const accuracy = accuracyM ? ` · ±${Math.round(accuracyM)} m` : "";
   const storeNote =
@@ -341,7 +409,7 @@ export async function locationFromCoords(
       ? `${formatKm(closest.km)} from ${closest.store.name.split("—").pop()?.trim() ?? closest.store.name}`
       : null;
   return {
-    label: place.label,
+    label: onSite?.label || place.label,
     detail: storeNote
       ? `${detailWithLandmark}${accuracy} · ${storeNote}`
       : `${detailWithLandmark}${accuracy}`,
@@ -349,9 +417,9 @@ export async function locationFromCoords(
     landmark,
     lat: coords.lat,
     lng: coords.lng,
-    pincode: place.pincode ?? undefined,
-    city: place.city ?? undefined,
-    state: place.state ?? undefined,
+    pincode: onSite?.pincode || place.pincode || undefined,
+    city: onSite?.city || place.city || undefined,
+    state: onSite?.state || place.state || undefined,
     source: "gps" as const,
   };
 }
