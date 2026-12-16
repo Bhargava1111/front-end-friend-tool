@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import connection
 from django.http import JsonResponse
 
+_CACHE_KEY = "health:checks:v1"
 _CACHE_TTL_SECONDS = 10
-_cache_lock = threading.Lock()
-_cache_state: dict = {"expires_at": 0.0, "payload": None, "http_status": 200}
 
 
 def _check_database() -> str:
@@ -76,16 +74,19 @@ def _run_checks() -> tuple[dict, int]:
 
 
 def health_view(_request):
-    now = time.monotonic()
-    with _cache_lock:
-        if _cache_state["payload"] is not None and now < _cache_state["expires_at"]:
-            return JsonResponse(_cache_state["payload"], status=_cache_state["http_status"])
+    try:
+        cached = cache.get(_CACHE_KEY)
+    except Exception:
+        cached = None
+    if cached:
+        payload, http_status = cached
+        return JsonResponse(payload, status=http_status)
 
     payload, http_status = _run_checks()
 
-    with _cache_lock:
-        _cache_state["expires_at"] = time.monotonic() + _CACHE_TTL_SECONDS
-        _cache_state["payload"] = payload
-        _cache_state["http_status"] = http_status
+    try:
+        cache.set(_CACHE_KEY, (payload, http_status), _CACHE_TTL_SECONDS)
+    except Exception:
+        pass
 
     return JsonResponse(payload, status=http_status)
