@@ -136,6 +136,10 @@ function ProductPage() {
   const toggle = toggleWishlist;
   const { data: wishlist } = useWishlist();
   const [qty, setQty] = useState(1);
+  const [qtyText, setQtyText] = useState("1");
+  useEffect(() => {
+    setQtyText(String(qty));
+  }, [qty]);
   const variants = useMemo(
     () => (product.variants ?? []).filter((v) => v.is_active !== false),
     [product.variants],
@@ -266,7 +270,7 @@ function ProductPage() {
   }
 
   return (
-    <PageShell className="pb-40">
+    <PageShell className="pb-56" withCartBar={false}>
       <TopBar
         title={product.name}
         backTo="/"
@@ -414,7 +418,28 @@ function ProductPage() {
             >
               <Minus className="h-4 w-4" />
             </button>
-            <span className="w-5 text-center text-sm font-bold">{qty}</span>
+            <input
+              value={qtyText}
+              inputMode="numeric"
+              aria-label="Quantity"
+              disabled={stock === 0}
+              onChange={(e) => {
+                const raw = e.target.value.replace(/\D/g, "").slice(0, 3);
+                setQtyText(raw);
+                const n = Number.parseInt(raw, 10);
+                if (Number.isFinite(n) && n >= 1) setQty(Math.min(stock || 99, n));
+              }}
+              onBlur={() => {
+                const n = Number.parseInt(qtyText, 10);
+                const clamped = Number.isFinite(n) ? Math.min(stock || 99, Math.max(1, n)) : qty;
+                setQty(clamped);
+                setQtyText(String(clamped));
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
+              className="w-8 bg-transparent text-center text-sm font-bold text-foreground outline-none [appearance:textfield] disabled:opacity-50"
+            />
             <button
               type="button"
               aria-label="Increase quantity"
@@ -654,7 +679,7 @@ function ProductPage() {
         </section>
       )}
 
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+      <div className="fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-50 border-t border-border bg-card px-4 py-3 lg:bottom-0">
         <div className="mx-auto flex max-w-lg items-center gap-3">
           <Link
             to="/cart"
