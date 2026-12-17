@@ -32,13 +32,13 @@ def send_sms_sync(phone: str, message: str) -> bool:
                         {
                             "destinations": [{"to": to}],
                             "sender": sender,
-                            "text": message,
+                            "content": {"text": message},
                         }
                     ]
                 }
             ).encode()
             req = urllib.request.Request(
-                f"https://{base_url}/sms/2/text/advanced",
+                f"https://{base_url}/sms/3/messages",
                 data=payload,
                 headers={
                     "Authorization": f"App {api_key}",
@@ -48,12 +48,19 @@ def send_sms_sync(phone: str, message: str) -> bool:
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
+                body = resp.read().decode("utf-8", "replace")
                 if 200 <= resp.status < 300:
+                    logger.info("Infobip SMS accepted: %s", body[:300])
                     return True
-                logger.warning("Infobip SMS returned %s", resp.status)
+                logger.warning("Infobip SMS returned %s: %s", resp.status, body[:300])
                 return False
         except Exception as exc:
-            logger.exception("Infobip SMS failed: %s", exc)
+            detail = ""
+            try:
+                detail = exc.read().decode("utf-8", "replace")[:400]  # HTTPError body
+            except Exception:
+                pass
+            logger.exception("Infobip SMS failed: %s %s", exc, detail)
             return False
     if provider == "msg91":
         api_key = os.getenv("MSG91_API_KEY", "")
