@@ -55,7 +55,11 @@ EMAIL_HOST=smtp.sendgrid.net
 EMAIL_HOST_USER=apikey
 EMAIL_HOST_PASSWORD=
 DEFAULT_FROM_EMAIL=no-reply@yourdomain.com
-SMS_PROVIDER_KEY=            # MSG91 / Twilio / Fast2SMS
+SMS_PROVIDER=console          # console / infobip / msg91 / twilio
+# Infobip (SMS OTP)
+INFOBIP_API_KEY=
+INFOBIP_BASE_URL=xxxxx.api.infobip.com
+INFOBIP_SENDER=MNXSTR
 OTP_TTL_SECONDS=300
 OTP_MAX_ATTEMPTS=5
 OTP_RESEND_COOLDOWN=30

@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import authenticate
+from django.db import IntegrityError
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
@@ -103,16 +104,28 @@ class OtpVerifyView(APIView):
 
             user = User.objects.filter(phone=e164).first()
             if not user:
-                user = User.objects.filter(email=internal_email).first()
+                user = User.objects.filter(email__iexact=internal_email).first()
             if not user:
-                user = User.objects.create(
-                    phone=e164,
-                    email=internal_email,
-                    full_name=full_name or f"Guest {local[-4:]}",
-                    is_phone_verified=True,
-                )
-                is_new = True
-            else:
+                try:
+                    user = User.objects.create(
+                        phone=e164,
+                        email=internal_email,
+                        full_name=full_name or f"Guest {local[-4:]}",
+                        is_phone_verified=True,
+                    )
+                    is_new = True
+                except IntegrityError:
+                    # A concurrent request created this account first.
+                    user = (
+                        User.objects.filter(phone=e164).first()
+                        or User.objects.filter(email__iexact=internal_email).first()
+                    )
+                    if not user:
+                        return Response(
+                            {"ok": False, "detail": "Could not create the account. Try again."},
+                            status=409,
+                        )
+            if not is_new:
                 user.is_phone_verified = True
                 if full_name:
                     user.full_name = full_name
@@ -126,13 +139,22 @@ class OtpVerifyView(APIView):
 
             user = User.objects.filter(email__iexact=identifier).first()
             if not user:
-                user = User.objects.create(
-                    email=identifier.lower(),
-                    full_name=full_name or identifier.split("@")[0],
-                    is_email_verified=True,
-                )
-                is_new = True
-            else:
+                try:
+                    user = User.objects.create(
+                        email=identifier.lower(),
+                        full_name=full_name or identifier.split("@")[0],
+                        is_email_verified=True,
+                    )
+                    is_new = True
+                except IntegrityError:
+                    # A concurrent request created this account first.
+                    user = User.objects.filter(email__iexact=identifier).first()
+                    if not user:
+                        return Response(
+                            {"ok": False, "detail": "Could not create the account. Try again."},
+                            status=409,
+                        )
+            if not is_new:
                 user.is_email_verified = True
                 if full_name:
                     user.full_name = full_name
@@ -160,6 +182,11 @@ class LoginView(APIView):
         user = User.objects.filter(email__iexact=identifier).first()
         if not user:
             user = User.objects.filter(phone=identifier).first()
+        if not user:
+            # Accept "9876543210" / "09876543210" for a stored "+919876543210".
+            digits = "".join(c for c in identifier if c.isdigit())
+            if len(digits) >= 10:
+                user = User.objects.filter(phone__endswith=digits[-10:]).first()
         if not user or not user.check_password(password):
             return Response({"detail": "Invalid credentials."}, status=401)
         if not user.is_active:
@@ -474,7 +501,19 @@ class VerificationView(APIView):
         profile = ensure_profile(request.user)
         user = request.user
         user.full_name = request.data.get("full_name", user.full_name)
-        user.phone = request.data.get("phone", user.phone)
+        phone_raw = request.data.get("phone")
+        if phone_raw:
+            phone_raw = str(phone_raw).strip()
+            try:
+                phone_norm = normalize_phone(phone_raw)
+            except ValueError:
+                phone_norm = phone_raw
+            if User.objects.filter(phone=phone_norm).exclude(id=user.id).exists():
+                return Response(
+                    {"detail": "This phone number is already registered to another account."},
+                    status=400,
+                )
+            user.phone = phone_norm
         user.save()
 
         def _num(value):

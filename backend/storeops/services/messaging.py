@@ -13,7 +13,48 @@ def _use_celery() -> bool:
 
 
 def send_sms_sync(phone: str, message: str) -> bool:
-    provider = os.getenv("SMS_PROVIDER", "console")
+    provider = os.getenv("SMS_PROVIDER", "console").strip().lower()
+    if provider == "infobip":
+        api_key = os.getenv("INFOBIP_API_KEY", "").strip()
+        base_url = os.getenv("INFOBIP_BASE_URL", "").strip().rstrip("/")
+        sender = os.getenv("INFOBIP_SENDER", "MNXSTR")
+        if not api_key or not base_url:
+            logger.warning("INFOBIP_API_KEY / INFOBIP_BASE_URL not set")
+            return False
+        try:
+            import urllib.request
+
+            # Infobip expects the number without '+' (9812345678 -> 919812345678).
+            to = phone.replace("+", "").replace(" ", "").replace("-", "")
+            payload = json.dumps(
+                {
+                    "messages": [
+                        {
+                            "destinations": [{"to": to}],
+                            "sender": sender,
+                            "text": message,
+                        }
+                    ]
+                }
+            ).encode()
+            req = urllib.request.Request(
+                f"https://{base_url}/sms/2/text/advanced",
+                data=payload,
+                headers={
+                    "Authorization": f"App {api_key}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if 200 <= resp.status < 300:
+                    return True
+                logger.warning("Infobip SMS returned %s", resp.status)
+                return False
+        except Exception as exc:
+            logger.exception("Infobip SMS failed: %s", exc)
+            return False
     if provider == "msg91":
         api_key = os.getenv("MSG91_API_KEY", "")
         if not api_key:

@@ -51,6 +51,16 @@ class User(AbstractBaseUser, PermissionsMixin):
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
 
+    def save(self, *args, **kwargs):
+        # The DB unique index is case-sensitive, so normalise here to stop
+        # "User@x.com" and "user@x.com" (or padded phone numbers) becoming
+        # two accounts.
+        if self.email:
+            self.email = self.email.strip().lower()
+        if self.phone:
+            self.phone = self.phone.strip()
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.full_name or self.email or self.phone or str(self.id)
 
